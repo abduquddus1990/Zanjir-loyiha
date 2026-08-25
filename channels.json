@@ -1,0 +1,22 @@
+{
+  "channels": [
+    {
+      "id": "retro_football_us",
+      "niche": "Football",
+      "mode": "direct_monetization",
+      "intro_language": "en",
+      "tts_voice": "en-GB-ThomasNeural",
+      "subtitle_color": "yellow",
+      "crop_ratio": "9:16"
+    },
+    {
+      "id": "kino_uzbekistan",
+      "niche": "Movies",
+      "mode": "telegram_funnel",
+      "intro_language": "uz",
+      "tts_voice": "uz-UZ-MadinaNeural",
+      "telegram_bot_link": "https://t.me/kino_gatekeeper_bot",
+      "crop_ratio": "9:16"
+    }
+  ]
+}
