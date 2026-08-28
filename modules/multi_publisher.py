@@ -11,24 +11,21 @@ if sys.stdout.encoding != 'utf-8':
         pass
 
 from modules.youtube_uploader import YouTubeUploader
-from modules.instagram_uploader import InstagramMetaUploader
-from modules.facebook_uploader import FacebookPageUploader
+from modules.instagram_direct_uploader import InstagramDirectUploader
 
 class MultiPlatformPublisher:
     def __init__(self, config_path=None):
-        if config_path is None:
-            config_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config.json")
-        self.config_path = config_path
+        base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        self.config_path = config_path or os.path.join(base_dir, "config.json")
         self.config = self._load_config()
         self.bot_token = self.config.get("telegram_bot_token")
         self.telegram_channel = self.config.get("telegram_channel", "@retrofootball_official")
         self.youtube_channel = self.config.get("youtube_channel", "https://youtube.com/@retrofootball_official")
         self.instagram_account = self.config.get("instagram_account", "https://instagram.com/retrofootball_official")
-        self.facebook_page = self.config.get("facebook_page", "https://facebook.com/retrofootball_official")
+        self.facebook_page = self.config.get("facebook_page", "https://facebook.com/retrofootball")
         
         self.youtube_uploader = YouTubeUploader()
-        self.instagram_uploader = InstagramMetaUploader(config_path=self.config_path)
-        self.facebook_uploader = FacebookPageUploader(config_path=self.config_path)
+        self.instagram_uploader = InstagramDirectUploader(config_path=self.config_path)
 
     def _load_config(self) -> dict:
         if os.path.exists(self.config_path):
@@ -37,26 +34,24 @@ class MultiPlatformPublisher:
         return {}
 
     def generate_english_caption(self, title: str) -> str:
-        """Barcha 4 ta platforma uchun Ingliz tilidagi yagona tavsif (Unified English Caption)"""
+        """Telegram uchun xeshtegsiz, so'z ichiga link yashirilgan toza shablon"""
         clean_title = title.replace("#shorts", "").strip()
         caption = (
             f"⚽ <b>{clean_title}</b>\n\n"
             f"🔥 Relive the most iconic and legendary football moments!\n\n"
-            f"<b>Follow us for more:</b>\n"
-            f"📺 YouTube: {self.youtube_channel}\n"
-            f"📸 Instagram: {self.instagram_account}\n"
-            f"✈️ Telegram: https://t.me/{self.telegram_channel.lstrip('@')}\n"
-            f"📘 Facebook: {self.facebook_page}\n\n"
-            f"#shorts #reels #football #retrofootball #soccer #epl #ucl #goals #legendary"
+            f"<b>Follow us:</b>\n"
+            f'📺 <a href="{self.youtube_channel}">YouTube</a>\n'
+            f'📸 <a href="{self.instagram_account}">Instagram</a>\n'
+            f'📘 <a href="{self.facebook_page}">Facebook</a>\n'
+            f'✈️ <a href="https://t.me/{self.telegram_channel.lstrip("@")}">Telegram</a>'
         )
         return caption
 
     def post_to_telegram_channel(self, video_path: str, title: str, thumb_path: str = "") -> tuple[bool, str]:
-        """Telegram kanaliga (@retrofootball_official) videoni e'lon qilish va file_id qaytarish"""
+        """Telegram kanaliga (@retrofootball_official) videoni e'lon qilish"""
         print(f"✈️ [Telegram Channel] Video kanalga joylanmoqda: {self.telegram_channel}...")
         url = f"https://api.telegram.org/bot{self.bot_token}/sendVideo"
         caption = self.generate_english_caption(title)
-        file_id = ""
 
         try:
             files = {'video': open(video_path, 'rb')}
@@ -92,11 +87,19 @@ class MultiPlatformPublisher:
         Videoni bir vaqtning o'zida:
         1. 📺 YouTube Shorts ga yuklaydi
         2. ✈️ Telegram kanalga e'lon qiladi
-        3. 📸 Instagram Reels ga joylaydi
-        4. 📘 Facebook Reels ga joylaydi
+        3. 📸 Instagram Reels ga yuklaydi (va u orqali Facebook'ka ham e'lon qiladi)
         """
-        results = {"youtube": None, "telegram": False, "instagram": None, "facebook": None}
-        caption = self.generate_english_caption(title)
+        results = {"youtube": None, "telegram": False, "instagram": None}
+        clean_caption = (
+            f"⚽ {title.replace('#shorts', '').strip()}\n\n"
+            f"🔥 Relive the most iconic and legendary football moments!\n\n"
+            f"Follow us for more:\n"
+            f"📺 YouTube: {self.youtube_channel}\n"
+            f"📸 Instagram: {self.instagram_account}\n"
+            f"✈️ Telegram: https://t.me/{self.telegram_channel.lstrip('@')}\n"
+            f"📘 Facebook: {self.facebook_page}\n\n"
+            f"#shorts #reels #football #retrofootball #soccer #epl #ucl #goals #legendary"
+        )
 
         # 1. YouTube Shorts
         try:
@@ -107,30 +110,16 @@ class MultiPlatformPublisher:
 
         # 2. Telegram Channel
         try:
-            tg_ok, file_id = self.post_to_telegram_channel(video_path, title, thumb_path=thumb_path)
+            tg_ok, _ = self.post_to_telegram_channel(video_path, title, thumb_path=thumb_path)
             results["telegram"] = tg_ok
         except Exception as e:
             print(f"⚠️ Telegram post error: {e}")
-            file_id = ""
 
-        # 3. Instagram Reels & Facebook Reels (ochiq yuklab olish havolasi orqali)
-        if file_id:
-            public_url = self.instagram_uploader.get_public_video_url_from_telegram(file_id)
-            if public_url:
-                # 3. Instagram Reels
-                if self.instagram_uploader.ig_account_id:
-                    try:
-                        ig_id = self.instagram_uploader.upload_reels(public_url, caption)
-                        results["instagram"] = ig_id
-                    except Exception as e:
-                        print(f"⚠️ Instagram upload error: {e}")
-
-                # 4. Facebook Reels
-                if self.facebook_uploader.page_id:
-                    try:
-                        fb_id = self.facebook_uploader.upload_reel(public_url, caption)
-                        results["facebook"] = fb_id
-                    except Exception as e:
-                        print(f"⚠️ Facebook upload error: {e}")
+        # 3. Instagram Reels
+        try:
+            ig_id = self.instagram_uploader.upload_reel(video_path, clean_caption, thumb_path=thumb_path)
+            results["instagram"] = ig_id
+        except Exception as e:
+            print(f"⚠️ Instagram upload error: {e}")
 
         return results

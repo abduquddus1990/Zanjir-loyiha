@@ -120,6 +120,7 @@ class ShortsUniquifier:
         
         video_filters = (
             f"delogo=x=465:y=1435:w=150:h=70:show=0,"
+            f"delogo=x=380:y=600:w=320:h=120:show=0,"
             f"setpts=PTS/{speed},"
             f"scale=1.03*iw:1.03*ih,"
             f"crop=iw/1.03:ih/1.03,"
@@ -129,10 +130,10 @@ class ShortsUniquifier:
         )
 
         if chosen_music:
-            print(f"🎵 [3/4] Fon musiqasi qo'shilmoqda (yumshoq fon 0.40x): {os.path.basename(chosen_music)}")
+            print(f"🎵 [3/4] Fon musiqasi qo'shilmoqda (yumshoq fon 0.20x): {os.path.basename(chosen_music)}")
             audio_filter = (
-                f"[0:a]atempo={speed},volume=0.85[orig_a];"
-                f"[1:a]volume=0.40[music_a];"
+                f"[0:a]atempo={speed},volume=0.95[orig_a];"
+                f"[1:a]volume=0.20[music_a];"
                 f"[orig_a][music_a]amix=inputs=2:duration=first:dropout_transition=2[a_out]"
             )
             ffmpeg_cmd = [

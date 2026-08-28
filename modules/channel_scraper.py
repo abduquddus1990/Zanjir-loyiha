@@ -23,7 +23,7 @@ class ChannelScraper:
 
     def fetch_channel_shorts(self, channel_url: str, limit: int = 20) -> list[dict]:
         """
-        Manba kanalidan (@ronaldoreacts/shorts) eng so'nggi roliklarni oladi
+        Manba kanalidan eng so'nggi roliklarni oladi
         va ilgari yuklanmagan yangilarini ro'yxat qilib qaytaradi.
         """
         if not channel_url.endswith("/shorts"):
@@ -43,7 +43,6 @@ class ChannelScraper:
                 title = data.get("title", "Retro Football Short")
                 short_url = f"https://www.youtube.com/shorts/{vid_id}"
 
-                # Bazada tekshirish: ilgari olinganmi?
                 if not self.db.is_processed(vid_id):
                     new_shorts.append({
                         "id": vid_id,
@@ -55,3 +54,12 @@ class ChannelScraper:
 
         print(f"✨ Aniqlangan yangi (qayta ishlanmagan) Shorts soni: {len(new_shorts)}")
         return new_shorts
+
+    def fetch_multiple_channels_shorts(self, channel_urls: list[str], limit_per_channel: int = 10) -> list[dict]:
+        """Bir nechta kanallardan yangi roliklarni ommaviy yig'ib beradi"""
+        all_new = []
+        for ch in channel_urls:
+            if ch.strip():
+                shorts = self.fetch_channel_shorts(ch.strip(), limit=limit_per_channel)
+                all_new.extend(shorts)
+        return all_new

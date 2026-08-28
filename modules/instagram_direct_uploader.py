@@ -1,0 +1,88 @@
+import os
+import sys
+import json
+import time
+
+if sys.stdout.encoding != 'utf-8':
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+
+class InstagramDirectUploader:
+    def __init__(self, config_path=None):
+        base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        self.config_path = config_path or os.path.join(base_dir, "config.json")
+        self.session_file = os.path.join(base_dir, "instagram_session.json")
+        self.config = self._load_config()
+        self.username = self.config.get("instagram_username", "")
+        self.password = self.config.get("instagram_password", "")
+        self.sessionid = self.config.get("instagram_sessionid", "")
+        self.client = None
+
+    def _load_config(self) -> dict:
+        if os.path.exists(self.config_path):
+            with open(self.config_path, "r", encoding="utf-8") as f:
+                return json.load(f)
+        return {}
+
+    def login(self) -> bool:
+        """Instagram sessiyasini tiklaydi, sessionid yoki to'g'ridan-to'g'ri login qiladi"""
+        try:
+            from instagrapi import Client
+            self.client = Client()
+            self.client.delay_range = [2, 5]
+
+            # 1. Agar avval saqlangan sessiya fayli bo'lsa
+            if os.path.exists(self.session_file):
+                try:
+                    print("🔄 Instagram sessiyasi yuklanmoqda...")
+                    self.client.load_settings(self.session_file)
+                    print("✅ Instagram sessiyasi orqali muvaffaqiyatli ulandi!")
+                    return True
+                except Exception as e:
+                    print(f"⚠️ Eski sessiya muddati o'tgan ({e})...")
+
+            # 2. Agar sessionid ko'rsatilgan bo'lsa (Eng xavfsiz va tezkor usul)
+            if self.sessionid:
+                print("🔑 Instagramga sessionid orqali ulanmoqda...")
+                self.client.login_by_sessionid(self.sessionid)
+                self.client.dump_settings(self.session_file)
+                print("✅ Instagramga muvaffaqiyatli ulandi va sessiya saqlandi!")
+                return True
+
+            # 3. Login va parol orqali
+            if self.username and self.password:
+                print(f"🔑 Instagramga login qilinmoqda: @{self.username}...")
+                self.client.login(self.username, self.password)
+                self.client.dump_settings(self.session_file)
+                print("✅ Instagramga muvaffaqiyatli ulandi va sessiya saqlandi!")
+                return True
+
+            print("⚠️ Instagram ulanish ma'lumotlari topilmadi!")
+            return False
+        except Exception as e:
+            print(f"⚠️ Instagram login xatoligi: {e}")
+            return False
+
+    def upload_reel(self, video_path: str, caption: str, thumb_path: str = "") -> str | None:
+        """To'g'ridan-to'g'ri Instagram Reels'ga yuklaydi"""
+        if not self.client:
+            if not self.login():
+                return None
+
+        print(f"📸 [Instagram Direct] Reel yuklanmoqda: {video_path}...")
+        try:
+            thumbnail = thumb_path if (thumb_path and os.path.exists(thumb_path)) else None
+            
+            media = self.client.clip_upload(
+                path=video_path,
+                caption=caption[:2200],
+                thumbnail=thumbnail
+            )
+            media_id = getattr(media, "id", None) or getattr(media, "pk", "OK")
+            print(f"🎉 INSTAGRAM REELS'GA MUVAFFAQIYATLI YUKLANDI! (Media ID: {media_id})")
+            return str(media_id)
+        except Exception as e:
+            print(f"⚠️ Instagram Reels yuklashda xatolik: {e}")
+            return None

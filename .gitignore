@@ -9,6 +9,7 @@ venv/
 token.pickle
 client_secret.json
 config.json
+instagram_session.json
 
 # Media & Database
 downloads/
