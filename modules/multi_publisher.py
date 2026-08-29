@@ -53,8 +53,17 @@ class MultiPlatformPublisher:
         url = f"https://api.telegram.org/bot{self.bot_token}/sendVideo"
         caption = self.generate_english_caption(title)
 
+        actual_video_path = video_path
+        # Telegram 50MB limitidan oshmaslik uchun avto-siqish
+        if os.path.exists(video_path) and os.path.getsize(video_path) > 45 * 1024 * 1024:
+            compressed_path = video_path.replace(".mp4", "_tg.mp4")
+            import subprocess
+            subprocess.run(["ffmpeg", "-y", "-i", video_path, "-c:v", "libx264", "-crf", "26", "-preset", "faster", "-c:a", "aac", "-b:a", "128k", compressed_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if os.path.exists(compressed_path):
+                actual_video_path = compressed_path
+
         try:
-            files = {'video': open(video_path, 'rb')}
+            files = {'video': open(actual_video_path, 'rb')}
             if thumb_path and os.path.exists(thumb_path):
                 files['thumb'] = open(thumb_path, 'rb')
 
