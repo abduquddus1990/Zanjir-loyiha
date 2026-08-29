@@ -99,26 +99,24 @@ class DailyScheduler:
         """
         print(f"\n🚀 [{slot_name} Seansi] Rotatsion video e'lon qilish boshlandi (Rotatsiya: {self.rotation_state})...", flush=True)
         
-        v1 = self.db.get_next_queued_video()
-        if not v1:
-            self.sync_and_prepare_shorts(count=2)
-            v1 = self.db.get_next_queued_video()
+        queued = self.db.get_two_distinct_queued_videos()
+        if len(queued) < 2:
+            self.sync_and_prepare_shorts(count=3)
+            queued = self.db.get_two_distinct_queued_videos()
 
-        v2 = self.db.get_next_queued_video()
-        if not v2:
-            self.sync_and_prepare_shorts(count=2)
-            v2 = self.db.get_next_queued_video()
-
-        if not v1:
+        if not queued:
             print("❌ E'lon qilish uchun tayyor video topilmadi!", flush=True)
             return
 
-        # Rotatsiya
+        v1 = queued[0]
+        v2 = queued[1] if len(queued) > 1 else queued[0]
+
+        # Rotatsiya: Har bir seansda platformalarga almashinib chiqadi
         if self.rotation_state % 2 == 0:
             yt_video = v1
-            ig_video = v2 or v1
+            ig_video = v2
         else:
-            yt_video = v2 or v1
+            yt_video = v2
             ig_video = v1
 
         # 1. YouTube & Telegram

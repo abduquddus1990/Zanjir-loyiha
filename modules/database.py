@@ -77,6 +77,19 @@ class VideoDatabase:
             row = cursor.fetchone()
             return dict(row) if row else None
 
+    def get_two_distinct_queued_videos(self) -> list[dict]:
+        """2 ta butunlay turli xil navbatdagi videolarni oladi"""
+        with self._get_connection() as conn:
+            conn.row_factory = sqlite3.Row
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT * FROM processed_videos 
+                WHERE status = 'ready' 
+                ORDER BY created_at ASC LIMIT 2
+            """)
+            rows = cursor.fetchall()
+            return [dict(r) for r in rows]
+
     def get_stats(self) -> dict:
         """Baza statistikasini qaytaradi"""
         with self._get_connection() as conn:
