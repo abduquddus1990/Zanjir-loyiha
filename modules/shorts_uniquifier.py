@@ -113,7 +113,6 @@ class ShortsUniquifier:
 
         # Zamonaviy UEFA Chempionlar Ligasi stadion foni
         stadium_bg = os.path.join(self.base_dir, "assets", "stadium_bg.jpg")
-        clean_title = video_title.replace("#shorts", "").strip().upper()
 
         # Windows va Linux shriftlarini tanlash
         font_path = r"C\:/Windows/Fonts/arialbd.ttf"
@@ -122,14 +121,14 @@ class ShortsUniquifier:
 
         if os.path.exists(stadium_bg):
             filter_complex = (
-                f"[1:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920[bg];"
-                f"[0:v]setpts=PTS/{speed},scale=1080:1260:force_original_aspect_ratio=increase,crop=1080:1260,"
+                f"[1:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920:0:150,"
+                f"eq=brightness=-0.12:contrast=1.12[bg];"
+                f"[0:v]delogo=x=430:y=680:w=140:h=35:show=0,"
+                f"setpts=PTS/{speed},scale=1080:1440:force_original_aspect_ratio=increase,crop=1080:1440,"
                 f"eq=contrast=1.06:brightness=0.01:saturation=1.08[fg];"
-                f"[bg][fg]overlay=0:330[comp];"
-                f"[comp]drawtext=text='{clean_title}':fontfile='{font_path}':fontcolor=white:fontsize=46:"
-                f"x=(w-text_w)/2:y=110:box=1:boxcolor=black@0.70:boxborderw=14:shadowcolor=black@0.8:shadowx=3:shadowy=3,"
-                f"drawtext=text='{self.watermark}':fontfile='{font_path}':fontcolor=#FFE600:fontsize=38:"
-                f"x=(w-text_w)/2:y=h-190:box=1:boxcolor=black@0.75:boxborderw=14:shadowcolor=black@0.8:shadowx=3:shadowy=3[v_out]"
+                f"[bg][fg]overlay=0:240[comp];"
+                f"[comp]drawtext=text='{self.watermark}':fontfile='{font_path}':fontcolor=#FFE600:fontsize=36:"
+                f"x=(w-text_w)/2:y=h-180:box=1:boxcolor=black@0.65:boxborderw=12:shadowcolor=black@0.7:shadowx=2:shadowy=2[v_out]"
             )
             inputs = ["-i", raw_video_path, "-loop", "1", "-i", stadium_bg]
         else:
