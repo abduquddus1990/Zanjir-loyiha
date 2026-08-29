@@ -112,23 +112,25 @@ class ShortsUniquifier:
         chosen_music = random.choice(music_files) if music_files else None
 
         # Zamonaviy shrift
-        # Pelé fon rasmi mavjud bo'lsa
-        pele_bg = os.path.join(self.base_dir, "assets", "pele_bg.jpg")
+        # Zamonaviy UEFA Chempionlar Ligasi stadion foni
+        stadium_bg = os.path.join(self.base_dir, "assets", "stadium_bg.jpg")
         clean_title = video_title.replace("#shorts", "").strip().upper()
 
-        if os.path.exists(pele_bg):
+        if os.path.exists(stadium_bg):
             filter_complex = (
                 f"[1:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
-                f"boxblur=4:1,eq=brightness=-0.30:contrast=1.15[bg];"
+                f"eq=brightness=-0.15:contrast=1.10[bg];"
                 f"[0:v]delogo=x=465:y=1435:w=150:h=70:show=0,delogo=x=380:y=600:w=320:h=120:show=0,"
-                f"setpts=PTS/{speed},scale=1080:-2,eq=contrast=1.05:brightness=0.01:saturation=1.08[fg];"
-                f"[bg][fg]overlay=(W-w)/2:(H-h)/2[comp];"
+                f"setpts=PTS/{speed},"
+                f"scale=1080:1440:force_original_aspect_ratio=increase,crop=1080:1440,"
+                f"eq=contrast=1.06:brightness=0.01:saturation=1.09[fg];"
+                f"[bg][fg]overlay=0:240[comp];"
                 f"[comp]drawtext=text='{clean_title}':fontfile='{font_path}':fontcolor=white:fontsize=44:"
-                f"x=(w-text_w)/2:y=170:box=1:boxcolor=black@0.70:boxborderw=16:shadowcolor=black@0.8:shadowx=3:shadowy=3,"
+                f"x=(w-text_w)/2:y=120:box=1:boxcolor=black@0.75:boxborderw=18:shadowcolor=black@0.8:shadowx=3:shadowy=3,"
                 f"drawtext=text='{self.watermark}':fontfile='{font_path}':fontcolor=#FFE600:fontsize=36:"
-                f"x=(w-text_w)/2:y=h-210:box=1:boxcolor=black@0.65:boxborderw=12:shadowcolor=black@0.7:shadowx=2:shadowy=2[v_out]"
+                f"x=(w-text_w)/2:y=h-170:box=1:boxcolor=black@0.70:boxborderw=12:shadowcolor=black@0.7:shadowx=2:shadowy=2[v_out]"
             )
-            inputs = ["-i", raw_video_path, "-loop", "1", "-i", pele_bg]
+            inputs = ["-i", raw_video_path, "-loop", "1", "-i", stadium_bg]
         else:
             filter_complex = (
                 f"[0:v]delogo=x=465:y=1435:w=150:h=70:show=0,"
