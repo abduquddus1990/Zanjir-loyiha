@@ -73,7 +73,14 @@ class InstagramDirectUploader:
 
         print(f"📸 [Instagram Direct] Reel yuklanmoqda: {video_path}...")
         try:
-            thumbnail = thumb_path if (thumb_path and os.path.exists(thumb_path)) else None
+            # Agar thumbnail berilmagan bo'lsa yoki mavjud bo'lmasa, ffmpeg bilan darhol tayyorlash
+            thumbnail = thumb_path
+            if not thumbnail or not os.path.exists(thumbnail):
+                auto_thumb = video_path + ".jpg"
+                import subprocess
+                subprocess.run(["ffmpeg", "-y", "-ss", "00:00:02", "-i", video_path, "-vframes", "1", "-q:v", "2", auto_thumb], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if os.path.exists(auto_thumb):
+                    thumbnail = auto_thumb
             
             media = self.client.clip_upload(
                 path=video_path,
