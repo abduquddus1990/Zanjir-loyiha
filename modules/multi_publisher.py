@@ -55,11 +55,16 @@ class MultiPlatformPublisher:
 
         actual_video_path = video_path
         # Telegram 50MB limitidan oshmaslik uchun avto-siqish
-        if os.path.exists(video_path) and os.path.getsize(video_path) > 45 * 1024 * 1024:
+        if os.path.exists(video_path) and os.path.getsize(video_path) > 40 * 1024 * 1024:
             compressed_path = video_path.replace(".mp4", "_tg.mp4")
             import subprocess
-            subprocess.run(["ffmpeg", "-y", "-i", video_path, "-c:v", "libx264", "-crf", "26", "-preset", "faster", "-c:a", "aac", "-b:a", "128k", compressed_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            if os.path.exists(compressed_path):
+            subprocess.run([
+                "ffmpeg", "-y", "-i", video_path,
+                "-c:v", "libx264", "-b:v", "2200k", "-maxrate", "2500k", "-bufsize", "3000k",
+                "-preset", "faster", "-c:a", "aac", "-b:a", "128k",
+                compressed_path
+            ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if os.path.exists(compressed_path) and os.path.getsize(compressed_path) > 0:
                 actual_video_path = compressed_path
 
         try:
