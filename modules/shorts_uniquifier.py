@@ -112,36 +112,49 @@ class ShortsUniquifier:
         chosen_music = random.choice(music_files) if music_files else None
 
         # Zamonaviy shrift
-        font_path = r"C\:/Windows/Fonts/seguisb.ttf"
-        if not os.path.exists(r"C:\Windows\Fonts\seguisb.ttf"):
-            font_path = r"C\:/Windows/Fonts/arialbd.ttf"
+        # Pelé fon rasmi mavjud bo'lsa
+        pele_bg = os.path.join(self.base_dir, "assets", "pele_bg.jpg")
+        clean_title = video_title.replace("#shorts", "").strip().upper()
 
-        speed = 1.035
-        
-        video_filters = (
-            f"delogo=x=465:y=1435:w=150:h=70:show=0,"
-            f"delogo=x=380:y=600:w=320:h=120:show=0,"
-            f"setpts=PTS/{speed},"
-            f"scale=1.03*iw:1.03*ih,"
-            f"crop=iw/1.03:ih/1.03,"
-            f"eq=contrast=1.05:brightness=0.01:saturation=1.08,"
-            f"drawtext=text='{self.watermark}':fontfile='{font_path}':fontcolor=#FFE600:fontsize=34:"
-            f"x=45:y=h-220:box=1:boxcolor=black@0.65:boxborderw=10:shadowcolor=black@0.7:shadowx=2:shadowy=2"
-        )
+        if os.path.exists(pele_bg):
+            filter_complex = (
+                f"[1:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
+                f"boxblur=4:1,eq=brightness=-0.30:contrast=1.15[bg];"
+                f"[0:v]delogo=x=465:y=1435:w=150:h=70:show=0,delogo=x=380:y=600:w=320:h=120:show=0,"
+                f"setpts=PTS/{speed},scale=1080:-2,eq=contrast=1.05:brightness=0.01:saturation=1.08[fg];"
+                f"[bg][fg]overlay=(W-w)/2:(H-h)/2[comp];"
+                f"[comp]drawtext=text='{clean_title}':fontfile='{font_path}':fontcolor=white:fontsize=44:"
+                f"x=(w-text_w)/2:y=170:box=1:boxcolor=black@0.70:boxborderw=16:shadowcolor=black@0.8:shadowx=3:shadowy=3,"
+                f"drawtext=text='{self.watermark}':fontfile='{font_path}':fontcolor=#FFE600:fontsize=36:"
+                f"x=(w-text_w)/2:y=h-210:box=1:boxcolor=black@0.65:boxborderw=12:shadowcolor=black@0.7:shadowx=2:shadowy=2[v_out]"
+            )
+            inputs = ["-i", raw_video_path, "-loop", "1", "-i", pele_bg]
+        else:
+            filter_complex = (
+                f"[0:v]delogo=x=465:y=1435:w=150:h=70:show=0,"
+                f"delogo=x=380:y=600:w=320:h=120:show=0,"
+                f"setpts=PTS/{speed},"
+                f"scale=1.03*iw:1.03*ih,"
+                f"crop=iw/1.03:ih/1.03,"
+                f"eq=contrast=1.05:brightness=0.01:saturation=1.08,"
+                f"drawtext=text='{self.watermark}':fontfile='{font_path}':fontcolor=#FFE600:fontsize=34:"
+                f"x=45:y=h-220:box=1:boxcolor=black@0.65:boxborderw=10:shadowcolor=black@0.7:shadowx=2:shadowy=2[v_out]"
+            )
+            inputs = ["-i", raw_video_path]
 
         if chosen_music:
             print(f"🎵 [3/4] Fon musiqasi qo'shilmoqda (yumshoq fon 0.20x): {os.path.basename(chosen_music)}")
+            music_input_idx = len(inputs) // 2
             audio_filter = (
                 f"[0:a]atempo={speed},volume=0.95[orig_a];"
-                f"[1:a]volume=0.20[music_a];"
+                f"[{music_input_idx}:a]volume=0.20[music_a];"
                 f"[orig_a][music_a]amix=inputs=2:duration=first:dropout_transition=2[a_out]"
             )
             ffmpeg_cmd = [
                 "ffmpeg", "-y",
-                "-i", raw_video_path,
-                "-stream_loop", "-1",
-                "-i", chosen_music,
-                "-filter_complex", f"[0:v]{video_filters}[v_out];{audio_filter}",
+                *inputs,
+                "-stream_loop", "-1", "-i", chosen_music,
+                "-filter_complex", f"{filter_complex};{audio_filter}",
                 "-map", "[v_out]",
                 "-map", "[a_out]",
                 "-c:v", "libx264",
