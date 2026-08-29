@@ -111,36 +111,52 @@ class ShortsUniquifier:
         music_files = [os.path.join(self.music_dir, f) for f in os.listdir(self.music_dir) if f.endswith(('.mp3', '.wav'))]
         chosen_music = random.choice(music_files) if music_files else None
 
-        # Zamonaviy shrift
-        font_path = r"C\:/Windows/Fonts/seguisb.ttf"
-        if not os.path.exists(r"C:\Windows\Fonts\seguisb.ttf"):
-            font_path = r"C\:/Windows/Fonts/arialbd.ttf"
+        # Zamonaviy UEFA Chempionlar Ligasi stadion foni
+        stadium_bg = os.path.join(self.base_dir, "assets", "stadium_bg.jpg")
+        clean_title = video_title.replace("#shorts", "").strip().upper()
 
-        speed = 1.035
-        
-        # To'liq ekranli vertikal 9:16 format (O'yin ma'lumotlari to'liq va ochiq ko'rinadi)
-        video_filters = (
-            f"setpts=PTS/{speed},"
-            f"scale=1.03*iw:1.03*ih,"
-            f"crop=iw/1.03:ih/1.03,"
-            f"eq=contrast=1.06:brightness=0.01:saturation=1.08,"
-            f"drawtext=text='{self.watermark}':fontfile='{font_path}':fontcolor=#FFE600:fontsize=34:"
-            f"x=45:y=h-220:box=1:boxcolor=black@0.65:boxborderw=10:shadowcolor=black@0.7:shadowx=2:shadowy=2"
-        )
-        inputs = ["-i", raw_video_path]
+        # Windows va Linux shriftlarini tanlash
+        font_path = r"C\:/Windows/Fonts/arialbd.ttf"
+        if not os.path.exists(r"C:\Windows\Fonts\arialbd.ttf"):
+            font_path = r"C\:/Windows/Fonts/seguisb.ttf"
+
+        if os.path.exists(stadium_bg):
+            filter_complex = (
+                f"[1:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920[bg];"
+                f"[0:v]setpts=PTS/{speed},scale=1080:1260:force_original_aspect_ratio=increase,crop=1080:1260,"
+                f"eq=contrast=1.06:brightness=0.01:saturation=1.08[fg];"
+                f"[bg][fg]overlay=0:330[comp];"
+                f"[comp]drawtext=text='{clean_title}':fontfile='{font_path}':fontcolor=white:fontsize=46:"
+                f"x=(w-text_w)/2:y=110:box=1:boxcolor=black@0.70:boxborderw=14:shadowcolor=black@0.8:shadowx=3:shadowy=3,"
+                f"drawtext=text='{self.watermark}':fontfile='{font_path}':fontcolor=#FFE600:fontsize=38:"
+                f"x=(w-text_w)/2:y=h-190:box=1:boxcolor=black@0.75:boxborderw=14:shadowcolor=black@0.8:shadowx=3:shadowy=3[v_out]"
+            )
+            inputs = ["-i", raw_video_path, "-loop", "1", "-i", stadium_bg]
+        else:
+            filter_complex = (
+                f"[0:v]delogo=x=465:y=1435:w=150:h=70:show=0,"
+                f"setpts=PTS/{speed},"
+                f"scale=1.03*iw:1.03*ih,"
+                f"crop=iw/1.03:ih/1.03,"
+                f"eq=contrast=1.06:brightness=0.01:saturation=1.08,"
+                f"drawtext=text='{self.watermark}':fontfile='{font_path}':fontcolor=#FFE600:fontsize=34:"
+                f"x=45:y=h-220:box=1:boxcolor=black@0.65:boxborderw=10:shadowcolor=black@0.7:shadowx=2:shadowy=2[v_out]"
+            )
+            inputs = ["-i", raw_video_path]
 
         if chosen_music:
-            print(f"🎵 [3/4] Fon musiqasi qo'shilmoqda (yumshoq fon 0.20x): {os.path.basename(chosen_music)}")
+            print(f"🎵 [3/4] Fon musiqasi qo'shilmoqda (Musiqa: 0.30x, Sharhlovchi: 0.80x): {os.path.basename(chosen_music)}")
+            music_input_idx = len(inputs) // 2
             audio_filter = (
-                f"[0:a]atempo={speed},volume=0.95[orig_a];"
-                f"[1:a]volume=0.20[music_a];"
+                f"[0:a]atempo={speed},volume=0.80[orig_a];"
+                f"[{music_input_idx}:a]volume=0.30[music_a];"
                 f"[orig_a][music_a]amix=inputs=2:duration=first:dropout_transition=2[a_out]"
             )
             ffmpeg_cmd = [
                 "ffmpeg", "-y",
-                "-i", raw_video_path,
+                *inputs,
                 "-stream_loop", "-1", "-i", chosen_music,
-                "-filter_complex", f"[0:v]{video_filters}[v_out];{audio_filter}",
+                "-filter_complex", f"{filter_complex};{audio_filter}",
                 "-map", "[v_out]",
                 "-map", "[a_out]",
                 "-c:v", "libx264",
