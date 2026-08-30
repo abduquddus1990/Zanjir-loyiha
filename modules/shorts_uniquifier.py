@@ -20,9 +20,10 @@ for p in [ffmpeg_bin, py_scripts]:
 
 class ShortsUniquifier:
     def __init__(self, downloads_dir="downloads", output_dir="output", music_dir="music", watermark="@retrofootball_official"):
-        self.downloads_dir = downloads_dir
-        self.output_dir = output_dir
-        self.music_dir = music_dir
+        self.base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        self.downloads_dir = os.path.join(self.base_dir, downloads_dir) if not os.path.isabs(downloads_dir) else downloads_dir
+        self.output_dir = os.path.join(self.base_dir, output_dir) if not os.path.isabs(output_dir) else output_dir
+        self.music_dir = os.path.join(self.base_dir, music_dir) if not os.path.isabs(music_dir) else music_dir
         self.watermark = watermark
         
         os.makedirs(self.downloads_dir, exist_ok=True)
@@ -45,7 +46,7 @@ class ShortsUniquifier:
         
         print(f"📥 [1/4] YouTube Shorts yuklab olinmoqda: {url}")
         
-        cmd_meta = f'yt-dlp --dump-json --no-playlist "{url}"'
+        cmd_meta = f'yt-dlp --extractor-args "youtube:player_client=android,ios" --dump-json --no-playlist "{url}"'
         video_title = "Retro Football Highlight"
         try:
             res = subprocess.check_output(cmd_meta, shell=True, stderr=subprocess.DEVNULL).decode('utf-8', errors='ignore')
@@ -56,7 +57,8 @@ class ShortsUniquifier:
             pass
 
         cmd_download = (
-            f'yt-dlp -f "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best" '
+            f'yt-dlp --extractor-args "youtube:player_client=android,ios" '
+            f'-f "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best" '
             f'--force-overwrites --no-playlist -o "{output_path}" "{url}"'
         )
         subprocess.run(cmd_download, shell=True, check=True)
@@ -119,15 +121,17 @@ class ShortsUniquifier:
         if not os.path.exists(r"C:\Windows\Fonts\arialbd.ttf"):
             font_path = r"C\:/Windows/Fonts/seguisb.ttf"
 
+        speed = 1.035
+
         if os.path.exists(stadium_bg):
             filter_complex = (
                 f"[1:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920:0:150,"
                 f"eq=brightness=-0.12:contrast=1.12[bg];"
-                f"[0:v]delogo=x=430:y=680:w=140:h=35:show=0,"
-                f"setpts=PTS/{speed},scale=1080:1440:force_original_aspect_ratio=increase,crop=1080:1440,"
+                f"[0:v]setpts=PTS/{speed},scale=1080:-2,"
                 f"eq=contrast=1.06:brightness=0.01:saturation=1.08[fg];"
-                f"[bg][fg]overlay=0:240[comp];"
-                f"[comp]drawtext=text='{self.watermark}':fontfile='{font_path}':fontcolor=#FFE600:fontsize=36:"
+                f"[bg][fg]overlay=(W-w)/2:(H-h)/2[comp];"
+                f"[comp]delogo=x=640:y=1350:w=240:h=75:show=0,"
+                f"drawtext=text='{self.watermark}':fontfile='{font_path}':fontcolor=#FFE600:fontsize=36:"
                 f"x=(w-text_w)/2:y=h-180:box=1:boxcolor=black@0.65:boxborderw=12:shadowcolor=black@0.7:shadowx=2:shadowy=2[v_out]"
             )
             inputs = ["-i", raw_video_path, "-loop", "1", "-i", stadium_bg]
@@ -145,7 +149,7 @@ class ShortsUniquifier:
 
         if chosen_music:
             print(f"🎵 [3/4] Fon musiqasi qo'shilmoqda (Musiqa: 0.30x, Sharhlovchi: 0.80x): {os.path.basename(chosen_music)}")
-            music_input_idx = len(inputs) // 2
+            music_input_idx = 2 if os.path.exists(stadium_bg) else 1
             audio_filter = (
                 f"[0:a]atempo={speed},volume=0.80[orig_a];"
                 f"[{music_input_idx}:a]volume=0.30[music_a];"
