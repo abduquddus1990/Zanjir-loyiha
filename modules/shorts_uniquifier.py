@@ -57,12 +57,12 @@ class ShortsUniquifier:
             pass
 
         cmd_download = (
-            f'yt-dlp --extractor-args "youtube:player_client=android,ios" '
-            f'-f "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best" '
+            f'yt-dlp --format-sort "res:1080,vcodec:h264,fps:60" '
+            f'-f "bestvideo+bestaudio/best" --merge-output-format mp4 '
             f'--force-overwrites --no-playlist -o "{output_path}" "{url}"'
         )
         subprocess.run(cmd_download, shell=True, check=True)
-        print(f"✅ Video yuklab olindi: {video_title}")
+        print(f"✅ Video 1080p Full HD sifatda yuklab olindi: {video_title}")
         return output_path, video_title
 
     def generate_cover_thumbnail(self, video_path: str, output_base: str) -> str:
