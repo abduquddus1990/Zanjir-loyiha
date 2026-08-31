@@ -76,7 +76,7 @@ class YouTubeUploader:
 
         full_desc = (
             f"{clean_title}\n\n"
-            f"🔥 Relive the most iconic and legendary football moments!\n\n"
+            f"🔥 Futbol tarixidagi eng mashhur va afsonaviy lahzalarni qayta his eting!\n\n"
             f"Follow us for more:\n"
             f"📺 YouTube: https://youtube.com/@retrofootball_official\n"
             f"📸 Instagram: https://instagram.com/retrofootball_official\n"

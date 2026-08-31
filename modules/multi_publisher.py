@@ -38,7 +38,7 @@ class MultiPlatformPublisher:
         clean_title = title.replace("#shorts", "").strip()
         caption = (
             f"⚽ <b>{clean_title}</b>\n\n"
-            f"🔥 Relive the most iconic and legendary football moments!\n\n"
+            f"🔥 Futbol tarixidagi eng mashhur va afsonaviy lahzalarni qayta his eting!\n\n"
             f"<b>Follow us:</b>\n"
             f'📺 <a href="{self.youtube_channel}">YouTube</a>\n'
             f'📸 <a href="{self.instagram_account}">Instagram</a>\n'

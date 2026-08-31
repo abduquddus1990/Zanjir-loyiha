@@ -117,9 +117,14 @@ class ShortsUniquifier:
         stadium_bg = os.path.join(self.base_dir, "assets", "stadium_bg.jpg")
 
         # Windows va Linux shriftlarini tanlash
-        font_path = r"C\:/Windows/Fonts/arialbd.ttf"
-        if not os.path.exists(r"C:\Windows\Fonts\arialbd.ttf"):
-            font_path = r"C\:/Windows/Fonts/seguisb.ttf"
+        if os.name == 'nt':
+            font_path = r"C\:/Windows/Fonts/arialbd.ttf"
+            if not os.path.exists(r"C:\Windows\Fonts\arialbd.ttf"):
+                font_path = r"C\:/Windows/Fonts/seguisb.ttf"
+        else:
+            font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+            if not os.path.exists(font_path):
+                font_path = "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf"
 
         speed = 1.035
 
