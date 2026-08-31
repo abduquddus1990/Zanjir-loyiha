@@ -2,7 +2,6 @@ import os
 import sys
 import time
 import json
-import random
 from datetime import datetime
 
 from modules.database import VideoDatabase
@@ -46,13 +45,8 @@ class DailyScheduler:
         self.instagram_uploader = InstagramDirectUploader(config_path=self.config_path)
 
         self.video_schedule = self.config.get("daily_video_schedule", ["08:00", "18:00", "21:00", "23:30"])
-        self.source_channels = self.config.get("source_channels", [
-            "https://youtube.com/@ronaldoreacts/shorts",
-            "https://youtube.com/@golazogoal616/shorts"
-        ])
         self.current_day_str = datetime.now().strftime("%Y-%m-%d")
         self.executed_slots_today = set()
-        self.rotation_state = 0
 
     def _load_config(self) -> dict:
         if os.path.exists(self.config_path):
@@ -60,65 +54,72 @@ class DailyScheduler:
                 return json.load(f)
         return {}
 
-    def sync_and_prepare_shorts(self, count=2):
-        """Zaxirada tayyor video kam qolganda yangilarini navbatga qo'yadi"""
-        print(f"\n🔄 [Auto-Sync] Yangi videolar tekshirilmoqda...", flush=True)
-        new_items = self.scraper.fetch_multiple_channels_shorts(self.source_channels, limit_per_channel=count)
-        
-        prepared = 0
-        for item in new_items:
-            if prepared >= count:
-                break
-            vid_id = item["id"]
-            url = item["url"]
-            title = item["title"]
+    def publish_staggered_session(self, slot_name: str):
+        """
+        1-VARIANT: 1-Seans Oralig'i Bilan O'rin Almashish
+        - YouTube & Telegram: Yangi Premyera video oladi (Video N)
+        - Instagram & Facebook: Oldingi seansda YouTubeda chiqqan videoni oladi (Video N-1)
+        """
+        print(f"\n=======================================================", flush=True)
+        print(f"🚀 [{slot_name} Seansi] 1-Seans Oralig'i Bilan Video E'lon Qilish Boshlandi...", flush=True)
+        print(f"=======================================================", flush=True)
 
-            if self.db.is_processed(vid_id):
-                continue
-
-            print(f"\n⚡ Yangi video tahrirlanmoqda: {title} ({url})", flush=True)
+        # 1. YouTube & Telegram (Yangi Premyera)
+        yt_video = self.db.get_next_for_youtube()
+        if yt_video:
+            f_path = yt_video["processed_file"]
+            title = yt_video["title"]
+            vid_id = yt_video["video_id"]
+            c_path = f_path.replace(".mp4", "_cover.jpg")
+            print(f"\n📺 [YouTube & TG Premyera] {title} e'lon qilinmoqda...", flush=True)
             try:
-                raw_path, v_title = self.uniquifier.download_short(url)
-                final_path, cover_img = self.uniquifier.process_and_uniquify(raw_path, v_title)
-                
-                self.db.add_processed_video(vid_id, v_title, url, final_path)
-                prepared += 1
-                print(f"✅ Video tahrirlandi va navbatga qo'yildi: {final_path}", flush=True)
+                self.youtube_uploader.upload_short(f_path, title)
+                self.multi_publisher.post_to_telegram_channel(f_path, title, thumb_path=c_path)
+                self.db.mark_youtube_uploaded(vid_id)
+                print(f"✅ [YouTube & TG] Video muvaffaqiyatli premyera qilindi!", flush=True)
             except Exception as e:
-                print(f"⚠️ Videoni tahrirlashda xatolik: {e}", flush=True)
+                print(f"⚠️ YouTube/TG xatoligi: {e}", flush=True)
+        else:
+            print("ℹ️ YouTube & TG uchun yangi video navbati bo'sh!", flush=True)
+
+        # 2. Instagram & Facebook Reels (1-seans oldingi video)
+        ig_video = self.db.get_next_for_instagram()
+        if ig_video:
+            f_path = ig_video["processed_file"]
+            title = ig_video["title"]
+            vid_id = ig_video["video_id"]
+            c_path = f_path.replace(".mp4", "_cover.jpg")
+            clean_caption = (
+                f"⚽ {title.replace('#shorts', '').strip()}\n\n"
+                f"🔥 Futbol tarixidagi eng mashhur va afsonaviy lahzalarni qayta his eting!\n\n"
+                f"Follow us for more:\n"
+                f"📺 YouTube: {self.config.get('youtube_channel')}\n"
+                f"📸 Instagram: {self.config.get('instagram_account')}\n"
+                f"✈️ Telegram: https://t.me/retrofootball_official\n"
+                f"📘 Facebook: {self.config.get('facebook_page')}\n\n"
+                f"#shorts #reels #football #retrofootball #soccer #epl #ucl #goals #legendary"
+            )
+            print(f"\n📸 [Instagram & FB Rotatsiya] {title} e'lon qilinmoqda...", flush=True)
+            try:
+                self.instagram_uploader.upload_reel(f_path, clean_caption, thumb_path=c_path)
+                self.db.mark_instagram_uploaded(vid_id)
+                print(f"✅ [Instagram & FB] Video muvaffaqiyatli e'lon qilindi!", flush=True)
+            except Exception as e:
+                print(f"⚠️ Instagram xatoligi: {e}", flush=True)
+        else:
+            print("ℹ️ Instagram & FB uchun navbatdagi video topilmadi!", flush=True)
 
         stats = self.db.get_stats()
-        print(f"📊 Baza holati: Jami {stats['total']} ta, Navbatda {stats['ready_in_queue']} ta, Joylangan {stats['uploaded']} ta", flush=True)
-
-    def publish_video_session(self, slot_name: str):
-        """
-        Belgilangan har bir vaqtda (08:00, 18:00, 21:00, 23:30)
-        navbatdagi AYNAN 1 TA videoni barcha 4 ta tarmoqqa e'lon qilish
-        """
-        print(f"\n🚀 [{slot_name} Seansi] Video e'lon qilish boshlandi...", flush=True)
-        queued_video = self.db.get_next_queued_video()
-        if not queued_video:
-            print("❌ E'lon qilish uchun tayyor video topilmadi!", flush=True)
-            return
-
-        f_path = queued_video["processed_file"]
-        title = queued_video["title"]
-        vid_id = queued_video["video_id"]
-        c_path = f_path.replace(".mp4", "_cover.jpg")
-
-        print(f"🎬 [1 ta Video barcha kanallarga] {title} e'lon qilinmoqda...", flush=True)
-        results = self.multi_publisher.publish_to_all_platforms(f_path, title, thumb_path=c_path)
-        self.db.mark_as_uploaded(vid_id)
-        print(f"✅ [{slot_name}] 1 ta video barcha tarmoqlarga e'lon qilindi! Natijalar: {results}", flush=True)
+        print(f"\n📊 Baza Statistikasi: Jami {stats['total']} ta, Navbatda {stats['in_rotation_queue']} ta, To'liq yakunlangan {stats['completed']} ta", flush=True)
+        print(f"✅ [{slot_name}] 1-Seans oralig'idagi rotatsiya muvaffaqiyatli yakunlandi!\n", flush=True)
 
     def run_scheduler_loop(self):
         """24/7 orqa fonda faqat video seanslarini boshqaruvchi sikl"""
         print("=" * 70, flush=True)
-        print("⏰ KUNLIK MULTI-PLATFORM SCHEDULER ISHGA TUSHDI (Har seansda 1 ta video)", flush=True)
+        print("⏰ 1-VARIANT ROTATSION SCHEDULER ISHGA TUSHDI (1-Seans Oralig'i Bilan)", flush=True)
         print(f"📌 Video Seanslari (Kuniga 4 ta): {', '.join(self.video_schedule)}", flush=True)
-        print(f"📺 YouTube: @retrofootball_official", flush=True)
-        print(f"📸 Instagram & FB: @retrofootball_official", flush=True)
-        print(f"✈️ Telegram kanal: @retrofootball_official", flush=True)
+        print(f"📺 YouTube & TG: Premyera o'yinlar", flush=True)
+        print(f"📸 Instagram & FB: 1-seans oralig'idagi o'yinlar", flush=True)
         print("=" * 70, flush=True)
 
         while True:
@@ -136,9 +137,9 @@ class DailyScheduler:
             for v_slot in self.video_schedule:
                 slot_key = f"{today_str}_video_{v_slot}"
                 if time_str >= v_slot and slot_key not in self.executed_slots_today:
-                    print(f"\n🔔 [Avto-Trigger] {v_slot} video seansi vaqti keldi (Faqat 1 ta video)!", flush=True)
+                    print(f"\n🔔 [Avto-Trigger] {v_slot} video seansi vaqti keldi (1-Variant Rotatsiya)!", flush=True)
                     self.executed_slots_today.add(slot_key)
-                    self.publish_video_session(v_slot)
+                    self.publish_staggered_session(v_slot)
 
             time.sleep(20)
 
