@@ -11,6 +11,7 @@ from modules.telegram_sender import TelegramSender
 from modules.multi_publisher import MultiPlatformPublisher
 from modules.instagram_direct_uploader import InstagramDirectUploader
 from modules.youtube_uploader import YouTubeUploader
+from modules.channel_mirror import ChannelMirror
 
 if sys.stdout.encoding != 'utf-8':
     try:
@@ -43,10 +44,12 @@ class DailyScheduler:
         self.multi_publisher = MultiPlatformPublisher(config_path=self.config_path)
         self.youtube_uploader = YouTubeUploader()
         self.instagram_uploader = InstagramDirectUploader(config_path=self.config_path)
+        self.mirror = ChannelMirror(config_path=self.config_path)
 
         self.video_schedule = self.config.get("daily_video_schedule", ["08:00", "18:00", "21:00", "23:30"])
         self.current_day_str = datetime.now().strftime("%Y-%m-%d")
         self.executed_slots_today = set()
+        self.last_mirror_check = 0
 
     def _load_config(self) -> dict:
         if os.path.exists(self.config_path):
@@ -120,6 +123,7 @@ class DailyScheduler:
         print(f"📌 Video Seanslari (Kuniga 4 ta): {', '.join(self.video_schedule)}", flush=True)
         print(f"📺 YouTube & TG: Premyera o'yinlar", flush=True)
         print(f"📸 Instagram & FB: 1-seans oralig'idagi o'yinlar", flush=True)
+        print(f"🔄 Telegram Mirror: @retrocupfootball -> @retrofootball_official (Har 30 daqiqada)", flush=True)
         print("=" * 70, flush=True)
 
         while True:
@@ -133,13 +137,21 @@ class DailyScheduler:
                 self.executed_slots_today.clear()
                 print(f"🌅 Yangi kun boshlandi: {today_str}. Slotlar yangilandi!", flush=True)
 
-            # Video seanslari (08:00, 18:00, 21:00, 23:30)
+            # 1. Asosiy Video seanslari (08:00, 18:00, 21:00, 23:30)
             for v_slot in self.video_schedule:
                 slot_key = f"{today_str}_video_{v_slot}"
                 if time_str >= v_slot and slot_key not in self.executed_slots_today:
                     print(f"\n🔔 [Avto-Trigger] {v_slot} video seansi vaqti keldi (1-Variant Rotatsiya)!", flush=True)
                     self.executed_slots_today.add(slot_key)
                     self.publish_staggered_session(v_slot)
+
+            # 2. Telegram kanal postlarini avtomatik sinxronlash (Har 30 daqiqada)
+            if time.time() - self.last_mirror_check > 1800:
+                self.last_mirror_check = time.time()
+                try:
+                    self.mirror.sync_new_posts(max_posts=2)
+                except Exception as e:
+                    print(f"⚠️ Telegram Mirror xatoligi: {e}", flush=True)
 
             time.sleep(20)
 
