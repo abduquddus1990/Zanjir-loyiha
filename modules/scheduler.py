@@ -49,7 +49,13 @@ class DailyScheduler:
         self.video_schedule = self.config.get("daily_video_schedule", ["08:00", "18:00", "21:00", "23:30"])
         self.current_day_str = datetime.now().strftime("%Y-%m-%d")
         self.executed_slots_today = set()
-        self.last_mirror_check = 0
+        # Dastur ishga tushganda bugun o'tib ketgan barcha vaqtlarni darhol qulflash (Restartda video otilmasligi uchun)
+        now_time = datetime.now().strftime("%H:%M")
+        for v_slot in self.video_schedule:
+            if now_time >= v_slot:
+                self.executed_slots_today.add(f"{self.current_day_str}_video_{v_slot}")
+        print(f"🔒 [Boshlang'ich Holat] Bugungi o'tib ketgan slotlar muhrlandi: {self.executed_slots_today}", flush=True)
+        self.last_mirror_check = time.time()
 
     def _load_config(self) -> dict:
         if os.path.exists(self.config_path):

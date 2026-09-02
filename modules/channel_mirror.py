@@ -76,6 +76,7 @@ class ChannelMirror:
             return ""
         # Reklama va boshqa kanallar linklarini tozalash
         cleaned = re.sub(r'https?://t\.me/\S+', '', text)
+        cleaned = re.sub(r't\.me/\S+', '', cleaned)
         cleaned = re.sub(r'@\w+', '', cleaned)
         cleaned = re.sub(r'Ретро Футбол\s*\|\s*Retro Football', '', cleaned, flags=re.IGNORECASE)
         cleaned = re.sub(r'Ретро Футбол', '', cleaned, flags=re.IGNORECASE)
@@ -85,21 +86,18 @@ class ChannelMirror:
         if not cleaned:
             return ""
 
-        # O'zbek tiliga tarjima
-        translated = ""
-        for attempt in range(3):
+        # O'zbek tiliga tarjima (4 marta qayta urinish)
+        for attempt in range(4):
             try:
                 translated = self.translator.translate(cleaned)
-                if translated and "500" not in translated and "Error" not in translated:
-                    break
-                time.sleep(1)
+                if translated and "500" not in translated and "Error" not in translated and len(translated) > 2:
+                    return translated.strip()
+                time.sleep(1.5)
             except Exception:
-                time.sleep(1)
+                time.sleep(1.5)
 
-        if not translated or "Error" in translated:
-            translated = cleaned
-
-        return translated.strip()
+        # Agar tarjima serveri javob bermasa, xom ruscha matn ketmasligi uchun bo'sh qaytaradi
+        return ""
 
     def format_caption(self, translated_text: str) -> str:
         """Kanalimizning rasmiy dizayn footerini qo'shadi"""
