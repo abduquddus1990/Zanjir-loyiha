@@ -128,33 +128,23 @@ class ShortsUniquifier:
 
         speed = 1.035
 
-        if os.path.exists(stadium_bg):
-            filter_complex = (
-                f"[1:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920:0:150,"
-                f"eq=brightness=-0.12:contrast=1.12[bg];"
-                f"[0:v]setpts=PTS/{speed},scale=1080:-2,"
-                f"eq=contrast=1.06:brightness=0.01:saturation=1.08[fg];"
-                f"[bg][fg]overlay=(W-w)/2:(H-h)/2[comp];"
-                f"[comp]delogo=x=640:y=1350:w=240:h=75:show=0,"
-                f"drawtext=text='{self.watermark}':fontfile='{font_path}':fontcolor=#FFE600:fontsize=36:"
-                f"x=(w-text_w)/2:y=h-180:box=1:boxcolor=black@0.65:boxborderw=12:shadowcolor=black@0.7:shadowx=2:shadowy=2[v_out]"
-            )
-            inputs = ["-i", raw_video_path, "-loop", "1", "-i", stadium_bg]
-        else:
-            filter_complex = (
-                f"[0:v]delogo=x=465:y=1435:w=150:h=70:show=0,"
-                f"setpts=PTS/{speed},"
-                f"scale=1.03*iw:1.03*ih,"
-                f"crop=iw/1.03:ih/1.03,"
-                f"eq=contrast=1.06:brightness=0.01:saturation=1.08,"
-                f"drawtext=text='{self.watermark}':fontfile='{font_path}':fontcolor=#FFE600:fontsize=34:"
-                f"x=45:y=h-220:box=1:boxcolor=black@0.65:boxborderw=10:shadowcolor=black@0.7:shadowx=2:shadowy=2[v_out]"
-            )
-            inputs = ["-i", raw_video_path]
+        filter_complex = (
+            f"[0:v]crop=1080:420:0:0[header];"
+            f"[0:v]crop=1080:1500:0:420,scale=1080:1500,setpts=PTS/{speed},"
+            f"eq=contrast=1.06:brightness=0.01:saturation=1.08[main];"
+            f"color=c=black:s=1080x1920:d=120[bg];"
+            f"[bg][main]overlay=0:0[stage1];"
+            f"[stage1][header]overlay=0:1500[stage2];"
+            f"[stage2]delogo=x=610:y=1100:w=330:h=70:show=0,"
+            f"delogo=x=300:y=990:w=480:h=60:show=0,"
+            f"drawtext=text='RF':fontfile='{font_path}':fontcolor=white@0.45:fontsize=46:"
+            f"x=w-110:y=55:shadowcolor=black@0.4:shadowx=2:shadowy=2[v_out]"
+        )
+        inputs = ["-i", raw_video_path]
 
         if chosen_music:
             print(f"🎵 [3/4] Fon musiqasi qo'shilmoqda (Musiqa: 0.30x, Sharhlovchi: 0.80x): {os.path.basename(chosen_music)}")
-            music_input_idx = 2 if os.path.exists(stadium_bg) else 1
+            music_input_idx = 1
             audio_filter = (
                 f"[0:a]atempo={speed},volume=0.80[orig_a];"
                 f"[{music_input_idx}:a]volume=0.30[music_a];"

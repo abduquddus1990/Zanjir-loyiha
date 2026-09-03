@@ -46,7 +46,7 @@ class DailyScheduler:
         self.instagram_uploader = InstagramDirectUploader(config_path=self.config_path)
         self.mirror = ChannelMirror(config_path=self.config_path)
 
-        self.video_schedule = self.config.get("daily_video_schedule", ["08:00", "18:00", "21:00", "23:30"])
+        self.video_schedule = self.config.get("daily_video_schedule", ["11:00", "18:00", "23:30"])
         self.current_day_str = datetime.now().strftime("%Y-%m-%d")
         self.executed_slots_today = set()
         # Dastur ishga tushganda bugun o'tib ketgan barcha vaqtlarni darhol qulflash (Restartda video otilmasligi uchun)
