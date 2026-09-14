@@ -17,14 +17,30 @@ if os.path.exists(os.path.join(ffmpeg_bin, "ffmpeg.exe")):
     os.environ["IMAGEIO_FFMPEG_EXE"] = os.path.join(ffmpeg_bin, "ffmpeg.exe")
 
 class InstagramDirectUploader:
-    def __init__(self, config_path=None):
+    def __init__(self, config_path=None, account_key="retrofootball"):
         base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         self.config_path = config_path or os.path.join(base_dir, "config.json")
-        self.session_file = os.path.join(base_dir, "instagram_session.json")
         self.config = self._load_config()
-        self.username = self.config.get("instagram_username", "")
-        self.password = self.config.get("instagram_password", "")
-        self.sessionid = self.config.get("instagram_sessionid", "")
+        self.account_key = account_key
+
+        if account_key == "koinot_instagram":
+            acc = self.config.get("koinot_instagram", {})
+            self.session_file = os.path.join(base_dir, acc.get("session_file", "koinot_instagram_session.json"))
+            self.username = acc.get("username", "koinot_sari")
+            self.password = acc.get("password", "")
+            self.sessionid = acc.get("sessionid", "")
+        elif account_key == "history_instagram":
+            acc = self.config.get("history_instagram", {})
+            self.session_file = os.path.join(base_dir, acc.get("session_file", "history_instagram_session.json"))
+            self.username = acc.get("username", "yashirin_tarixdan")
+            self.password = acc.get("password", "")
+            self.sessionid = acc.get("sessionid", "")
+        else:
+            self.session_file = os.path.join(base_dir, "instagram_session.json")
+            self.username = self.config.get("instagram_username", "")
+            self.password = self.config.get("instagram_password", "")
+            self.sessionid = self.config.get("instagram_sessionid", "")
+
         self.client = None
 
     def _load_config(self) -> dict:
