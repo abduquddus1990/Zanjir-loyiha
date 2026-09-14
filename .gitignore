@@ -15,3 +15,11 @@ instagram_session.json
 downloads/
 output/
 data/
+history_instagram_session.json
+history_pw_storage.json
+cookies.txt
+*.jpg
+*.jpeg
+*.png
+!assets/**/*.png
+!assets/**/*.jpg

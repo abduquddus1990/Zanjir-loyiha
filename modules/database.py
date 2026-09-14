@@ -31,7 +31,6 @@ class VideoDatabase:
                     uploaded_at TIMESTAMP
                 )
             """)
-            # Ustunlar mavjudligini tekshirish va migratsiya
             cursor.execute("PRAGMA table_info(processed_videos)")
             cols = [col[1] for col in cursor.fetchall()]
             if "uploaded_youtube" not in cols:
@@ -45,21 +44,18 @@ class VideoDatabase:
             conn.commit()
 
     def is_processed(self, video_id: str) -> bool:
-        """Video ilgari qayta ishlanganmi tekshiradi"""
         with self._get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute("SELECT 1 FROM processed_videos WHERE video_id = ?", (video_id,))
             return cursor.fetchone() is not None
 
     def is_uploaded(self, video_id: str) -> bool:
-        """Video ikkala kanalga ham to'liq yuklanganmi tekshiradi"""
         with self._get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute("SELECT 1 FROM processed_videos WHERE video_id = ? AND status = 'uploaded'", (video_id,))
             return cursor.fetchone() is not None
 
     def add_processed_video(self, video_id: str, title: str, original_url: str, processed_file: str):
-        """Yangi qayta ishlangan videoni bazaga kiritadi"""
         with self._get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute("""
@@ -69,48 +65,51 @@ class VideoDatabase:
             """, (video_id, title, original_url, processed_file))
             conn.commit()
 
-    def get_next_for_youtube(self) -> dict | None:
-        """YouTube & Telegram ga hali chiqmagan eng birinchi yangi videoni oladi (Premyera)"""
+    def get_staggered_pair(self) -> tuple[dict | None, dict | None]:
+        """
+        Barcha platformalarda turli videolarni rotatsiya qilish uchun 2 ta mutlaqo turli videoni tanlaydi:
+        - yt_video: YouTube & Telegram premyerasi uchun
+        - ig_video: Instagram & Facebook Reels uchun (yt_video dan farq qiluvchi alohida video)
+        """
         with self._get_connection() as conn:
             conn.row_factory = sqlite3.Row
             cursor = conn.cursor()
+
+            # 1. YouTube & TG uchun navbatdagi premyera video
             cursor.execute("""
                 SELECT * FROM processed_videos 
                 WHERE (uploaded_youtube = 0 OR uploaded_youtube IS NULL) 
-                  AND status != 'uploaded'
                 ORDER BY created_at ASC LIMIT 1
             """)
-            row = cursor.fetchone()
-            return dict(row) if row else None
+            yt_row = cursor.fetchone()
+            yt_video = dict(yt_row) if yt_row else None
 
-    def get_next_for_instagram(self) -> dict | None:
-        """
-        1-Seans oralig'i bilan kechikuvchi navbat:
-        Avvalgi seansda YouTubeda chiqqan (uploaded_youtube=1),
-        lekin Instagramga hali chiqmagan (uploaded_instagram=0) videoni oladi.
-        """
-        with self._get_connection() as conn:
-            conn.row_factory = sqlite3.Row
-            cursor = conn.cursor()
+            # 2. Instagram & FB uchun navbatdagi video (yt_video bilan bir xil bo'lmagan!)
+            exclude_id = yt_video["video_id"] if yt_video else ""
             cursor.execute("""
                 SELECT * FROM processed_videos 
-                WHERE uploaded_youtube = 1 
-                  AND (uploaded_instagram = 0 OR uploaded_instagram IS NULL)
-                ORDER BY uploaded_youtube_at ASC, created_at ASC LIMIT 1
-            """)
-            row = cursor.fetchone()
-            if not row:
-                # Agar hali YouTube dan chiqqan navbat bo'lmasa, eng birinchi tayyor videoni oladi
-                cursor.execute("""
-                    SELECT * FROM processed_videos 
-                    WHERE (uploaded_instagram = 0 OR uploaded_instagram IS NULL)
-                    ORDER BY created_at ASC LIMIT 1
-                """)
-                row = cursor.fetchone()
-            return dict(row) if row else None
+                WHERE (uploaded_instagram = 0 OR uploaded_instagram IS NULL)
+                  AND video_id != ?
+                ORDER BY created_at ASC LIMIT 1
+            """, (exclude_id,))
+            ig_row = cursor.fetchone()
+
+            if not ig_row and yt_video:
+                # Agar faqat 1 dona video qolgan bo'lsa
+                ig_row = yt_row
+
+            ig_video = dict(ig_row) if ig_row else None
+            return yt_video, ig_video
+
+    def get_next_for_youtube(self) -> dict | None:
+        yt_v, _ = self.get_staggered_pair()
+        return yt_v
+
+    def get_next_for_instagram(self) -> dict | None:
+        _, ig_v = self.get_staggered_pair()
+        return ig_v
 
     def mark_youtube_uploaded(self, video_id: str):
-        """Videoni YouTube & TG ga joylandi deb belgilaydi"""
         with self._get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute("""
@@ -126,7 +125,6 @@ class VideoDatabase:
             conn.commit()
 
     def mark_instagram_uploaded(self, video_id: str):
-        """Videoni Instagram & FB ga joylandi deb belgilaydi"""
         with self._get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute("""
@@ -142,18 +140,23 @@ class VideoDatabase:
             conn.commit()
 
     def mark_as_uploaded(self, video_id: str):
-        """Videoni to'liq 'uploaded' deb belgilaydi"""
         self.mark_youtube_uploaded(video_id)
         self.mark_instagram_uploaded(video_id)
 
     def get_stats(self) -> dict:
-        """Baza statistikasini qaytaradi"""
         with self._get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute("SELECT COUNT(*) FROM processed_videos")
             total = cursor.fetchone()[0]
             cursor.execute("SELECT COUNT(*) FROM processed_videos WHERE status = 'uploaded'")
             uploaded = cursor.fetchone()[0]
+            cursor.execute("SELECT COUNT(*) FROM processed_videos WHERE (uploaded_youtube = 0 OR uploaded_youtube IS NULL)")
+            yt_ready = cursor.fetchone()[0]
             cursor.execute("SELECT COUNT(*) FROM processed_videos WHERE uploaded_youtube = 0 OR uploaded_instagram = 0")
             in_queue = cursor.fetchone()[0]
-            return {"total": total, "completed": uploaded, "in_rotation_queue": in_queue}
+            return {
+                "total": total, 
+                "completed": uploaded, 
+                "ready": yt_ready, 
+                "in_rotation_queue": in_queue
+            }

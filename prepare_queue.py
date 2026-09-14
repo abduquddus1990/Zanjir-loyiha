@@ -28,8 +28,9 @@ def prepare_and_sync_queue(target_count=10):
     uniquifier = ShortsUniquifier()
 
     source_channels = [
-        "https://youtube.com/@ronaldoreacts/shorts",
-        "https://youtube.com/@golazogoal616/shorts"
+        "https://youtube.com/@FT2005xc/shorts",
+        "https://youtube.com/@golazogoal616/shorts",
+        "https://youtube.com/@ronaldoreacts/shorts"
     ]
 
     print(f"🔍 [1/3] Manba kanallaridan yangi (ishlanmagan) linklar qidirilmoqda...")

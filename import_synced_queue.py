@@ -1,4 +1,4 @@
-import os
+﻿import os
 import json
 import sqlite3
 
@@ -16,8 +16,8 @@ if os.path.exists(json_file):
     for item in data:
         c.execute("""
             INSERT OR REPLACE INTO processed_videos 
-            (video_id, title, original_url, processed_file, status, created_at)
-            VALUES (?, ?, ?, ?, 'ready', CURRENT_TIMESTAMP)
+            (video_id, title, original_url, processed_file, status, created_at, uploaded_youtube, uploaded_instagram)
+            VALUES (?, ?, ?, ?, 'ready', CURRENT_TIMESTAMP, 0, 0)
         """, (item["video_id"], item["title"], item["url"], item["processed_file"]))
         inserted += 1
 

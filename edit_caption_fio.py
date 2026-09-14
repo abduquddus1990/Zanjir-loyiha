@@ -1,0 +1,23 @@
+import requests
+
+bot_token = "8831183905:AAEXRUHo1qDkelq702cfPV95WJtfakXBSdE"
+channel = "@retrofootball_official"
+
+caption_fio = (
+    '🇮🇹 "Fiorentina" 1994/95 mavsumida.😆\n\n'
+    '🔥 <b>Futbol olamining eng sara va afsonaviy lahzalari!</b>\n\n'
+    '<b>Bizni kuzatib boring:</b>\n'
+    '📺 <a href="https://youtube.com/@retrofootball_official">YouTube</a> | 📸 <a href="https://instagram.com/retrofootball_official">Instagram</a>\n'
+    '📘 <a href="https://facebook.com/retrofootballofficial">Facebook</a> | ✈️ <a href="https://t.me/retrofootball_official">Telegram</a>'
+)
+
+for mid in range(65, 80):
+    r = requests.post(f"https://api.telegram.org/bot{bot_token}/editMessageCaption", data={
+        "chat_id": channel,
+        "message_id": mid,
+        "caption": caption_fio,
+        "parse_mode": "HTML"
+    }).json()
+    if r.get("ok"):
+        print(f"✅ Post {mid} Fiorentina caption yangilandi!")
+        break

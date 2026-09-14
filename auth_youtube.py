@@ -1,49 +1,36 @@
 import os
 import sys
 import pickle
-import webbrowser
 from google_auth_oauthlib.flow import InstalledAppFlow
+from googleapiclient.discovery import build
 
-if sys.stdout.encoding != 'utf-8':
-    try:
-        sys.stdout.reconfigure(encoding='utf-8')
-    except Exception:
-        pass
-
-project_dir = os.path.dirname(os.path.abspath(__file__))
-if project_dir:
-    os.chdir(project_dir)
+base_dir = r"C:\Zanjir-loyiha"
+client_secrets_file = os.path.join(base_dir, "client_secret.json")
+token_pickle = os.path.join(base_dir, "token.pickle")
 
 SCOPES = [
     "https://www.googleapis.com/auth/youtube.upload",
     "https://www.googleapis.com/auth/youtube"
 ]
 
-def main():
-    client_secret_file = "client_secret.json"
-    token_file = "token.pickle"
+print("=" * 60)
+print("🔑 YOUTUBE OAUTH AVTORIZATSIYA (YANGILASH)")
+print("=" * 60)
+print("Brauzerda Google hisobingiz bilan kirish oynasi ochilmoqda...")
+print("Iltimos, o'z kanalingiz bog'langan Google hisobni tanlang va 'Allow' / 'Continue' ni bosing.\n")
 
-    if not os.path.exists(client_secret_file):
-        print(f"❌ {client_secret_file} topilmadi!")
-        return
+flow = InstalledAppFlow.from_client_secrets_file(client_secrets_file, SCOPES)
+creds = flow.run_local_server(port=0)
 
-    print("=" * 70, flush=True)
-    print("🔑 YOUTUBE DATA API - AVTORIZATSIYA (LOGIN)", flush=True)
-    print("=" * 70, flush=True)
+with open(token_pickle, "wb") as token:
+    pickle.dump(creds, token)
 
-    flow = InstalledAppFlow.from_client_secrets_file(client_secret_file, SCOPES)
-    
-    print("🌐 Brauzerda avtorizatsiya oynasi ochilmoqda...", flush=True)
-    creds = flow.run_local_server(port=0, open_browser=True, prompt="consent", access_type="offline")
+print("\n✅ YANGI TOKEN TAYYOR BO'LDI VA SAQLANDI: token.pickle")
 
-    with open(token_file, "wb") as f:
-        pickle.dump(creds, f)
-
-    print("\n" + "=" * 70, flush=True)
-    print("🎉 TABRIKLAYMIZ! YouTube kanalingiz muvaffaqiyatli ulandi!", flush=True)
-    print(f"📁 Sessiya tokeni saqlandi: {token_file}", flush=True)
-    print("🚀 Endi barcha videolar avtomatik ravishda YouTube kanalingizga yuklanadi!", flush=True)
-    print("=" * 70, flush=True)
-
-if __name__ == "__main__":
-    main()
+youtube = build("youtube", "v3", credentials=creds)
+req = youtube.channels().list(mine=True, part="snippet,statistics")
+res = req.execute()
+items = res.get("items", [])
+if items:
+    ch = items[0]
+    print(f"🎉 Kanal muvaffaqiyatli ulandi: {ch['snippet']['title']} (Subscribers: {ch['statistics'].get('subscriberCount', 'Yashirin')})")

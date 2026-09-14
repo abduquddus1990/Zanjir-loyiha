@@ -6,105 +6,73 @@ import random
 import subprocess
 from datetime import datetime
 
+if sys.stdout.encoding != 'utf-8':
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+
 class ShortsUniquifier:
-    def __init__(self, downloads_dir="downloads", output_dir="output", music_dir="music", watermark="RF"):
+    def __init__(self, downloads_dir="downloads", output_dir="output", music_dir="music", watermark="retrofootball_official"):
         base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         self.base_dir = base_dir
         self.downloads_dir = downloads_dir if os.path.isabs(downloads_dir) else os.path.join(base_dir, downloads_dir)
         self.output_dir = output_dir if os.path.isabs(output_dir) else os.path.join(base_dir, output_dir)
         self.music_dir = music_dir if os.path.isabs(music_dir) else os.path.join(base_dir, music_dir)
-        self.logos_dir = os.path.join(base_dir, "assets", "logos")
         self.watermark = watermark
 
         os.makedirs(self.downloads_dir, exist_ok=True)
         os.makedirs(self.output_dir, exist_ok=True)
         os.makedirs(self.music_dir, exist_ok=True)
-        os.makedirs(self.logos_dir, exist_ok=True)
 
-        self._init_club_mapping()
+    def download_short(self, url: str) -> tuple[str, str, str]:
+        """yt-dlp orqali videoni yuklab olib, fayl yo'li, video_id va haqiqiy YouTube sarlavhasini qaytaradi"""
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        downloaded = os.path.join(self.downloads_dir, f"raw_{timestamp}.mp4")
+        
+        # 1. Asl sarlavha va ID ni olish
+        cmd_info = [
+            "yt-dlp",
+            "--print", "id",
+            "--print", "title",
+            "--no-playlist",
+            url
+        ]
+        res_info = subprocess.run(cmd_info, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True)
+        lines = [line.strip() for line in res_info.stdout.strip().split("\n") if line.strip()]
+        vid_id = lines[0] if len(lines) > 0 else f"vid_{timestamp}"
+        title = lines[1] if len(lines) > 1 else "Retro Football Match"
 
-    def _init_club_mapping(self):
-        """Klub nomlari va ularning logolari bog'lanmasi"""
-        self.club_aliases = {
-            "barcelona": ["barca", "barsa", "barcelona", "fcb", "blaugrana"],
-            "real_madrid": ["real", "madrid", "real madrid", "rmcf", "merengues"],
-            "atletico_madrid": ["atletico", "atletico madrid", "atm", "atleti"],
-            "valencia": ["valencia"],
-            "sevilla": ["sevilla"],
-            "manchester_united": ["manchester united", "man utd", "man united", "mufc", "united", "myu"],
-            "manchester_city": ["manchester city", "man city", "mcfc", "city"],
-            "arsenal": ["arsenal", "gunners"],
-            "chelsea": ["chelsea", "blues"],
-            "liverpool": ["liverpool", "lfc", "reds"],
-            "tottenham": ["tottenham", "spurs"],
-            "juventus": ["juventus", "juve", "bianconeri"],
-            "milan": ["ac milan", "milan", "rossoneri"],
-            "inter": ["inter", "inter milan", "nerazzurri"],
-            "roma": ["as roma", "roma"],
-            "napoli": ["napoli"],
-            "bayern": ["bayern", "bayern munich", "bayern munchen"],
-            "dortmund": ["dortmund", "borussia dortmund", "bvb"],
-            "psg": ["psg", "paris saint-germain", "paris"],
-            "ajax": ["ajax"],
-            "benfica": ["benfica"],
-            "porto": ["porto"]
-        }
+        # 2. Videoni 1080p Full HD formatda yuklab olish
+        cmd_dl = [
+            "yt-dlp",
+            "-f", "bestvideo[height>=1080]+bestaudio/bestvideo[height>=720]+bestaudio/bestvideo+bestaudio/best",
+            "--merge-output-format", "mp4",
+            "-o", downloaded,
+            "--no-playlist",
+            url
+        ]
+        subprocess.run(cmd_dl, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True)
 
-    def detect_teams(self, title: str) -> tuple[str, str]:
-        """Sarlavhadan ikkala jamoani aniqlab, ularning logolarini qaytaradi"""
-        t_lower = title.lower()
-        found_clubs = []
+        if not os.path.exists(downloaded):
+            matches = [os.path.join(self.downloads_dir, f) for f in os.listdir(self.downloads_dir) if f.startswith(f"raw_{timestamp}")]
+            if matches:
+                downloaded = matches[0]
 
-        for club_key, aliases in self.club_aliases.items():
-            for alias in aliases:
-                if re.search(r'\b' + re.escape(alias) + r'\b', t_lower):
-                    if club_key not in found_clubs:
-                        found_clubs.append(club_key)
-                    break
-
-        left_club = found_clubs[0] if len(found_clubs) > 0 else "barcelona"
-        right_club = found_clubs[1] if len(found_clubs) > 1 else ("real_madrid" if left_club != "real_madrid" else "manchester_united")
-
-        left_logo = os.path.join(self.logos_dir, f"{left_club}.png")
-        right_logo = os.path.join(self.logos_dir, f"{right_club}.png")
-
-        if not os.path.exists(left_logo):
-            left_logo = os.path.join(self.logos_dir, "barcelona.png")
-        if not os.path.exists(right_logo):
-            right_logo = os.path.join(self.logos_dir, "real_madrid.png")
-
-        return left_logo, right_logo
-
-    def _get_video_duration(self, video_path: str) -> float:
-        try:
-            cmd = [
-                "ffprobe", "-v", "error",
-                "-show_entries", "format=duration",
-                "-of", "default=noprint_wrappers=1:nokey=1",
-                video_path
-            ]
-            res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True)
-            return float(res.stdout.strip())
-        except Exception:
-            return 30.0
+        return downloaded, vid_id, title
 
     def process_and_uniquify(self, raw_video_path: str, video_title: str) -> tuple[str, str]:
         """
-        Universal Premium 1080p Video Montaj Pipeline:
-        1. Tepadagi va pastdagi begona sarlavhalar va xiraliklarni qirqib tashlash (Pure clean match footage)
-        2. Barcha kanallardagi begona logolarni (RR, @FT2005xc, @GolazoGoal616, @ronaldoreacts) to'liq yo'qotish (delogo)
-        3. Maydon markaziga HD shaffof klub logolari + 'VS' + toza o'yin sarlavhasini joylash
-        4. O'ng yuqori burchakda estetik shaffof 'RF' logotipi
-        5. Dinamik 808-bass musiqa + jonli sharhlovchi ovozi
-        6. Telegram 50MB limitiga to'liq mos 1080p yuqori sifat
+        Original Tabiiy Format Montaj Pipeline:
+        1. Asl video hajmi va formatiga tegilmaydi (tepa va pastki ambient qismlar tabiiy holida saqlanadi).
+        2. Faqat begona kanal suvbelgilari va linklari delogo qilinadi.
+        3. Asosiy maydon ekranining chap pastki burchagiga 'retrofootball_official' shaffof oq yozuvi qo'yiladi.
+        4. Jo'shqin 808-bass musiqa + jonli sharhlovchi ovozi birlashtiriladi.
         """
-        print(f"⚡ [2/4] Mukammal kadr, HD klub logolari va brending qo'llanilmoqda: {video_title}...")
+        print(f"⚡ [2/3] Tabiiy kadr, suvbelgilarini tozalash va shaffof brending: {video_title}...")
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         output_filename = f"retro_{timestamp}.mp4"
         output_path = os.path.join(self.output_dir, output_filename)
-
-        # Jamoalar logolarini aniqlash
-        logo_left, logo_right = self.detect_teams(video_title)
 
         # Musiqa tanlash
         music_files = [os.path.join(self.music_dir, f) for f in os.listdir(self.music_dir) if f.endswith(('.mp3', '.wav'))]
@@ -120,37 +88,28 @@ class ShortsUniquifier:
             if not os.path.exists(font_path):
                 font_path = "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf"
 
-        speed = 1.035
-        clean_title = re.sub(r'[#@|].*', '', video_title).strip()
-        if len(clean_title) > 42:
-            clean_title = clean_title[:40] + "..."
+        speed = 1.025
 
-        # Universal Filter Graph
+        # Asl formatni buzmasdan, faqat begona suvbelgilarini o'chirish va chap pastki burchakka shaffof brend qo'yish
         filter_complex = (
-            f"[0:v]crop=1080:1280:0:430,scale=1080:1920,"
-            f"delogo=x=600:y=1600:w=360:h=85:show=0,"
-            f"delogo=x=300:y=990:w=480:h=60:show=0,"
-            f"delogo=x=640:y=1350:w=240:h=75:show=0,"
-            f"setpts=PTS/{speed},eq=contrast=1.06:brightness=0.01:saturation=1.08[main];"
-            f"[1:v]scale=210:210[logo_left];"
-            f"[2:v]scale=210:210[logo_right];"
-            f"[main][logo_left]overlay=160:1440[s1];"
-            f"[s1][logo_right]overlay=710:1440[s2];"
-            f"[s2]drawtext=text='VS':fontfile='{font_path}':fontcolor=white:fontsize=52:"
-            f"x=(w-text_w)/2:y=1520:shadowcolor=black@0.8:shadowx=3:shadowy=3,"
-            f"drawtext=text='{clean_title}':fontfile='{font_path}':fontcolor=#FFE600:fontsize=36:"
-            f"x=(w-text_w)/2:y=1730:shadowcolor=black@0.8:shadowx=2:shadowy=2,"
-            f"drawtext=text='RF':fontfile='{font_path}':fontcolor=white@0.45:fontsize=44:"
-            f"x=w-110:y=60:shadowcolor=black@0.4:shadowx=2:shadowy=2[v_out]"
+            f"[0:v]scale=1080:1920,"
+            f"delogo=x=820:y=410:w=210:h=60:show=0,"
+            f"delogo=x=620:y=1475:w=330:h=75:show=0,"
+            f"delogo=x=440:y=1440:w=200:h=75:show=0,"
+            f"delogo=x=600:y=1810:w=380:h=95:show=0,"
+            f"delogo=x=2:y=440:w=75:h=85:show=0,"
+            f"setpts=PTS/{speed},"
+            f"drawtext=text='retrofootball_official':fontfile='{font_path}':fontcolor=white@0.65:fontsize=30:"
+            f"x=35:y=1490:shadowcolor=black@0.45:shadowx=2:shadowy=2[v_out]"
         )
 
-        inputs = ["-i", raw_video_path, "-i", logo_left, "-i", logo_right]
+        inputs = ["-i", raw_video_path]
 
         if chosen_music:
-            print(f"🎵 [3/4] Fon musiqasi qo'shilmoqda (Musiqa: 0.30x, Sharhlovchi: 0.80x): {os.path.basename(chosen_music)}")
+            print(f"🎵 [3/3] Fon musiqasi qo'shilmoqda (Musiqa: 0.25x, Sharhlovchi: 0.85x): {os.path.basename(chosen_music)}")
             audio_filter = (
-                f"[0:a]atempo={speed},volume=0.80[orig_a];"
-                f"[3:a]volume=0.30[music_a];"
+                f"[0:a]atempo={speed},volume=0.85[orig_a];"
+                f"[1:a]volume=0.25[music_a];"
                 f"[orig_a][music_a]amix=inputs=2:duration=first:dropout_transition=2[a_out]"
             )
             ffmpeg_cmd = [
@@ -161,12 +120,13 @@ class ShortsUniquifier:
                 "-map", "[v_out]",
                 "-map", "[a_out]",
                 "-c:v", "libx264",
-                "-preset", "veryfast",
-                "-b:v", "1850k",
-                "-maxrate", "2200k",
-                "-bufsize", "3000k",
+                "-preset", "faster",
+                "-crf", "18",
+                "-b:v", "5500k",
+                "-maxrate", "7000k",
+                "-bufsize", "9000k",
                 "-c:a", "aac",
-                "-b:a", "128k",
+                "-b:a", "192k",
                 "-shortest",
                 output_path
             ]
@@ -179,17 +139,18 @@ class ShortsUniquifier:
                 "-map", "[v_out]",
                 "-map", "[a_out]",
                 "-c:v", "libx264",
-                "-preset", "veryfast",
-                "-b:v", "1850k",
-                "-maxrate", "2200k",
-                "-bufsize", "3000k",
+                "-preset", "faster",
+                "-crf", "18",
+                "-b:v", "5500k",
+                "-maxrate", "7000k",
+                "-bufsize", "9000k",
                 "-c:a", "aac",
-                "-b:a", "128k",
+                "-b:a", "192k",
                 "-shortest",
                 output_path
             ]
 
-        print("⚙️ Video render qilinmoqda (Full HD 1080p)...")
+        print("⚙️ Video render qilinmoqda...")
         subprocess.run(ffmpeg_cmd, check=True)
 
         # Jozibador oblozka (cover thumbnail)

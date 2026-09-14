@@ -1,8 +1,9 @@
 import os
 import sys
 import json
+import time
 import pickle
-import subprocess
+from datetime import datetime
 
 if sys.stdout.encoding != 'utf-8':
     try:
@@ -11,51 +12,46 @@ if sys.stdout.encoding != 'utf-8':
         pass
 
 class YouTubeUploader:
-    def __init__(self, client_secrets_file=None, token_pickle=None):
+    def __init__(self, config_path=None):
         base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        self.client_secrets_file = client_secrets_file or os.path.join(base_dir, "client_secret.json")
-        self.token_pickle = token_pickle or os.path.join(base_dir, "token.pickle")
+        self.base_dir = base_dir
+        self.config_path = config_path or os.path.join(base_dir, "config.json")
+        self.config = self._load_config()
+        self.token_pickle = os.path.join(base_dir, "token.pickle")
+        self.client_secret = os.path.join(base_dir, "client_secret.json")
         self.youtube = None
+        self.authenticate()
+
+    def _load_config(self) -> dict:
+        if os.path.exists(self.config_path):
+            with open(self.config_path, "r", encoding="utf-8") as f:
+                return json.load(f)
+        return {}
 
     def authenticate(self) -> bool:
-        """YouTube OAuth 2.0 orqali kanalga ulanish (Bir martalik brauzer avtorizatsiyasi)"""
-        if not os.path.exists(self.client_secrets_file) and not os.path.exists(self.token_pickle):
-            print("⚠️ 'client_secret.json' fayli topilmadi!")
-            return False
+        """token.pickle orqali YouTube Data API ga avtorizatsiya qilish"""
+        if os.path.exists(self.token_pickle):
+            try:
+                from googleapiclient.discovery import build
+                from google.auth.transport.requests import Request
 
-        try:
-            from google_auth_oauthlib.flow import InstalledAppFlow
-            from google.auth.transport.requests import Request
-            from googleapiclient.discovery import build
-
-            SCOPES = [
-                "https://www.googleapis.com/auth/youtube.upload",
-                "https://www.googleapis.com/auth/youtube"
-            ]
-            creds = None
-
-            if os.path.exists(self.token_pickle):
                 with open(self.token_pickle, "rb") as token:
                     creds = pickle.load(token)
 
-            if not creds or not creds.valid:
                 if creds and creds.expired and creds.refresh_token:
-                    print("🔄 YouTube sessiyasi yangilanmoqda (Token refresh)...")
                     creds.refresh(Request())
-                else:
-                    print("\n🌐 Brauzerda Google avtorizatsiya oynasi ochilmoqda...")
-                    print("👉 Google hisobingizni tanlang va ruxsat bering ('Allow' / 'Continue').")
-                    flow = InstalledAppFlow.from_client_secrets_file(self.client_secrets_file, SCOPES)
-                    creds = flow.run_local_server(port=0)
-                    
-                with open(self.token_pickle, "wb") as token:
-                    pickle.dump(creds, token)
+                    with open(self.token_pickle, "wb") as token:
+                        pickle.dump(creds, token)
 
-            self.youtube = build("youtube", "v3", credentials=creds)
-            print("✅ YouTube Data API ga muvaffaqiyatli ulandi!")
-            return True
-        except Exception as e:
-            print(f"⚠️ YouTube ga ulanishda xatolik: {e}")
+                self.youtube = build("youtube", "v3", credentials=creds)
+                print("✅ YouTube Data API ga muvaffaqiyatli ulandi!")
+                return True
+            except Exception as e:
+                print(f"⚠️ YouTube autentifikatsiya xatoligi: {e}")
+                self.youtube = None
+                return False
+        else:
+            print("⚠️ token.pickle topilmadi! YouTube ga yuklash uchun avtorizatsiya kerak.")
             return False
 
     def upload_short(self, video_path: str, title: str, description: str = "", tags: list = None) -> str | None:
@@ -70,20 +66,30 @@ class YouTubeUploader:
         if not tags:
             tags = ["shorts", "football", "retrofootball", "ronaldo", "viral", "soccer", "goals"]
 
-        clean_title = title.replace("#shorts", "").strip()[:90]
+        import html
+        clean_title = html.unescape(title).replace("#shorts", "").strip()[:90]
         if "#shorts" not in clean_title.lower():
             clean_title += " #shorts"
 
-        full_desc = (
-            f"{clean_title}\n\n"
-            f"🔥 Futbol tarixidagi eng mashhur va afsonaviy lahzalarni qayta his eting!\n\n"
-            f"Follow us for more:\n"
+        channel_links = (
+            f"\n\nBizni kuzatib boring / Follow us:\n"
             f"📺 YouTube: https://youtube.com/@retrofootball_official\n"
             f"📸 Instagram: https://instagram.com/retrofootball_official\n"
             f"✈️ Telegram: https://t.me/retrofootball_official\n"
             f"📘 Facebook: https://facebook.com/retrofootball\n\n"
-            f"#shorts #reels #football #retrofootball #epl #ucl #soccer #goals"
+            f"#shorts #reels #football #retrofootball #epl #ucl #soccer #goals #legendary"
         )
+
+        if description and len(description.strip()) > 5:
+            clean_desc = html.unescape(description).strip()
+            full_desc = f"{clean_desc}{channel_links}"
+        else:
+            full_desc = (
+                f"{clean_title}\n\n"
+                f"🔥 Futbol tarixidagi eng mashhur va afsonaviy lahzalarni qayta his eting!\n"
+                f"🔥 Relive the greatest and most iconic moments in football history!"
+                f"{channel_links}"
+            )
 
         body = {
             "snippet": {
@@ -98,8 +104,9 @@ class YouTubeUploader:
             }
         }
 
-        print(f"📤 [YouTube Upload] Video YouTube kanalga yuklanmoqda: {clean_title}...")
-        media = MediaFileUpload(video_path, chunksize=-1, resumable=True, mimetype="video/mp4")
+        print(f"📤 [YouTube Upload] Video YouTube kanalga yuklanmoqda: {clean_title}...", flush=True)
+        # Resumable chunk upload (2MB chunks)
+        media = MediaFileUpload(video_path, chunksize=2*1024*1024, resumable=True, mimetype="video/mp4")
         
         try:
             request = self.youtube.videos().insert(
@@ -107,10 +114,27 @@ class YouTubeUploader:
                 body=body,
                 media_body=media
             )
-            response = request.execute()
+            response = None
+            retry_count = 0
+            while response is None:
+                try:
+                    status, response = request.next_chunk()
+                    if status:
+                        progress = int(status.progress() * 100)
+                        print(f"   ⏳ YouTube yuklanmoqda: {progress}%", flush=True)
+                        retry_count = 0  # Reset retry count on successful chunk
+                except Exception as chunk_err:
+                    retry_count += 1
+                    if retry_count > 10:
+                        raise chunk_err
+                    sleep_time = min(3 * retry_count, 30)
+                    print(f"   ⚠️ Yuklash qayta urinilmoqda ({retry_count}/10, {sleep_time}s kutilmoqda): {chunk_err}...", flush=True)
+                    time.sleep(sleep_time)
+            
             video_id = response.get("id")
-            print(f"🎉 VIDEO YOUTUBE KANALINGIZGA YUKLANDI! Havola: https://youtube.com/shorts/{video_id}")
+            video_url = f"https://youtube.com/shorts/{video_id}"
+            print(f"🎉 VIDEO YOUTUBE KANALINGIZGA YUKLANDI! Havola: {video_url}", flush=True)
             return video_id
         except Exception as e:
-            print(f"⚠️ YouTube yuklashda xatolik: {e}")
+            print(f"⚠️ YouTube ga yuklashda xatolik: {e}", flush=True)
             return None
