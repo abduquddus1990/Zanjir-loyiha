@@ -1,145 +1,143 @@
-﻿# ðŸ“‹ YAGONA MUKAMMAL TEXNIK TOPSHIRIQ (MASTER TZ)
-## Loyiha: "Zanjir-Loyiha: RetroFootball Multi-Platform Media & Film Monetization Ecosystem"
+# 📋 YAGONA MUKAMMAL TEXNIK VAZIFA (MASTER TZ v4.0)
+## Loyiha: "Zanjir-Loyiha: Multi-Platform Media & Automation Ecosystem"
 
-**Hujjat versiyasi:** 3.0 (Unified Master Specification)  
+**Hujjat versiyasi:** 4.0 (To'liq Yangilangan Bosh Texnik Topshiriq)  
 **Loyiha joylashuvi:** `C:\Zanjir-loyiha\`  
-**Holati:** To'liq integratsiyalashgan / Tasdiqlangan  
+**Asosiy GitHub repozitoriyasi:** `https://github.com/abduquddus1990/Zanjir-loyiha.git`  
+**Sana:** 2026-yil sentyabr  
+**Holati:** Tasdiqlangan va To'liq Ishchi Holatda  
 
 ---
 
-## ðŸ§­ 1. LOYIHANING UMUMIY KONSEPSIYASI VA VAZIFALARI
+## 📌 1. LOYIHANING UMUMIY MAQSADI VA KANALLAR STRUKTURASI
 
-Ushbu ekotizim **2 ta asosiy strategik maqsadni** birlashtiradi:
+Ushbu loyiha bir nechta yo'nalishdagi media kanallarni yuqori sifatli, mualliflik huquqidan himoyalangan va to'liq avtomatlashtirilgan kontent bilan 24/7 ta'minlovchi ekotizimdir.
 
-1. **Avtomatlashtirilgan Media Zanjiri (Trafik Generatori):** Manba kanallaridan qisqa futbol roliklarini (Shorts) avtomatik olish, ularni mualliflik huquqidan 100% himoyalangan holda qayta tahrirlash (delogo, rang, musiqa, oblozka) va bir vaqtning o'zida **YouTube Shorts**, **Instagram Reels**, **Facebook Reels** hamda **Telegram kanalga** doimiy reja bo'yicha e'lon qilish.
-2. **Kino/Film Monetizatsiya Voronkasi (Daromad Tizimi):** Qisqa qiziqarli tizerlar orqali foydalanuvchilarni Telegram Monetizatsiya Botiga yo'naltirish, u yerda o'zbek tiliga tarjima qilingan to'liq filmlar/hujjatli filmlarni to'lov (Click, Payme, Stars) evaziga xavfsiz yuklab berish.
-
-```mermaid
-flowchart TD
-    subgraph Manbalar
-        S1["YouTube Shorts: @ronaldoreacts"]
-        S2["YouTube Shorts: @golazogoal616"]
-        S3["Foydalanuvchi Zaxira Linklari"]
-    end
-
-    subgraph Video_Tahrir_Zanjiri ["Video Tahrir Zanjiri (Anti-Copyright Engine)"]
-        D1["Delogo: 'adet ftbal' va barcha logolarni tozalash"]
-        D2["Mikro-tezlik: 1.035x + 2.5% Zoom + Ranglar"]
-        D3["10 xil Soft-Bass Musiqa 0.20x + Sharhlovchi 0.95x"]
-        D4["Neon-Sariq @retrofootball_official Brendingi"]
-        D5["Avtomatik Cover Oblozka Yaratish"]
-    end
-
-    subgraph Avto_Nashr ["4 Platformali Avto-Nashr (24/7 Scheduler)"]
-        P1["ðŸ“º YouTube Shorts: @retrofootball_official"]
-        P2["ðŸ“¸ Instagram Reels: @retrofootball_official"]
-        P3["ðŸ“˜ Facebook Reels: RetroFootball Sahifasi"]
-        P4["âœˆï¸ Telegram Kanal: @retrofootball_official"]
-    end
-
-    subgraph Monetizatsiya_Voronkasi ["Kino / Film Monetizatsiya Voronkasi"]
-        H1["Higgs AI: Video Generatsiya, O'zbekcha Dublyaj & Subtitr"]
-        B1["Telegram Monetizatsiya Boti: @YoutubeZanjirBot"]
-        PAY["To'lov Tizimi: Click / Payme / Telegram Stars"]
-        FILM["O'zbekcha Tarjima To'liq HD Film Fayli"]
-    end
-
-    Manbalar --> Video_Tahrir_Zanjiri
-    Video_Tahrir_Zanjiri --> Avto_Nashr
-    Avto_Nashr -->|Qiziqarli Tizer & Havola| B1
-    H1 -->|O'zbekcha Film Kontenti| B1
-    B1 --> PAY
-    PAY --> FILM
-```
+### 🌐 Boshqarilayotgan Kanallar:
+1. **⚽ @retrofootball_official**:
+   - *Platformalar*: YouTube Shorts, Instagram Reels, Facebook Reels, Telegram kanal.
+   - *Yo'nalishi*: Jahon futboli tarixi, afsonaviy gollar, buyuk to'qnashuvlar.
+   - *Kadr standarti*: **Mutlaqo toza kadr (matnsiz)** + o'ng yuqorida 3D `ReF` logotipi.
+2. **🪐 @koinot_sari**:
+   - *Platformalar*: Instagram Reels, YouTube Shorts, Telegram `@YoutubeZanjirBot`.
+   - *Yo'nalishi*: Astronomiya, kosmos sirlari, NASA/Hubble/Webb kashfiyotlari.
+   - *Brending*: **"Fibonachchi Galaktikasi"** rasmiy logotipi + `Koinot Sari ✔` sarlavha paneli.
+   - *Jadval*: Har kuni **07:00** va **19:00** da (kuniga 2 ta video).
+3. **🏛️ @yashirin_tarixdan**:
+   - *Platformalar*: Instagram Reels, Telegram.
+   - *Yo'nalishi*: Qadimiy sirlar, arxeologik kashfiyotlar va unutilgan tarixiy faktlar.
+4. **📢 @romanouzb**:
+   - *Platformalar*: Telegram kanal.
+   - *Yo'nalishi*: Fabritsio Romano va jahon futbol transferlarining tezkor o'zbekcha tarjimalari.
 
 ---
 
-## âš¡ 2. VIDEO TAHRIRLASH VA UNIKALIZATSIYA TIZIMI (Anti-Copyright Engine)
+## 🛑 2. MANBALAR SIYOSATI VA QAT'IY XAVFSIZLIK QOIDALARI
 
-Yuklab olingan har bir video ustida quyidagi kompleks tahririy amallar bajariladi:
+### ❌ Taqiqlangan va Bloklangan Manbalar:
+* **Instagram Scraperlar**: `https://www.instagram.com/retro_footbally/` va shunga o'xshash Instagram sahifalaridan video ko'chirish **BUTUNLAY TO'XTATILGAN VA BLOKLANGAN**. 
+  * *Sababi*: Ushbu videolarda begona ruscha yozuvlar mavjudligi va avtomatik tarjimalarda mazmunsiz, chala matnlar paydo bo'lishi aniqlangan.
+* **Masofaviy VPS (`193.123.67.7`) Nazorati**:
+  * Serverdagi eski `retrofootball.service` tizim xizmati to'xtatilgan (`inactive`) va avtomatik yonishi o'chirilgan (`disabled`). Serverdan nazoratsiz postlar chiqishi bartaraf etilgan.
 
-* **ðŸ§¹ Yot Logolar va Suv Belgilarini Tozalash (Delogo Filter):**
-  - Pastki va markaziy qismdagi barcha begona logolar (jumladan, *"adet ftbal"*, *"RR"* va b.) aqlli `delogo` filtri orqali xiralashtirilib, butunlay shaffof (ko'rinmas) holatga keltiriladi.
-* **âš¡ Algoritmik Tezlik va Masshtab O'zgarishi:**
-  - Video tezligi: `1.035x` (auditoriya e'tiborini ushlash uchun).
-  - Video masshtabi: `2.5%` mikro-zoom va vertikal `9:16` formatiga moslashtirish.
-  - Rang korreksiyasi: Kontrast `+5%`, To'yinganlik (Saturation) `+8%`, Yoritish `+1%`.
-* **ðŸŽµ 10 Xil Zamonaviy Fon Musiqasi (Yumshoq Bass):**
-  - Jami 10 ta maxsus fon musiqasi (Chill trap, Synthwave, Piano, Lofi, Deep House, Stadium Anthem) navbatma-navbat ulanadi.
-  - **Musiqa balandligi:** `0.20x` (mayin orqa fon).
-  - **O'yin va sharhlovchi ovozi:** `0.95x` (tiniq va baland).
-* **ðŸ· Neon-Sariq Brending:**
-  - Video pastida chiroyli qora shaffof fon ustida Neon-Sariq (`#FFE600`) rangdagi **`@retrofootball_official`** rasmiy suv belgisi o'rnatiladi.
-* **ðŸ–¼ Dinamik Cover (Oblozka) Generatori:**
-  - Har bir videoning eng dinamik kadridan yuqori kontrastli `_cover.jpg` muqovasi tayyorlanadi.
-
----
-
-## ðŸš€ 3. 4 PLATFORMALI ROTATSION AVTO-NASHR TIZIMI
-
-Barcha tayyorlangan videolar bir vaqtning o'zida quyidagi platformalarga e'lon qilinadi:
-
-1. ðŸ“º **YouTube Shorts:** Google YouTube Data API v3 (OAuth 2.0) orqali to'liq HD formatda avto-yuklash.
-2. ðŸ“¸ **Instagram Reels:** `instagrapi` sessiyasi orqali `@retrofootball_official` profiliga cover oblozkasi bilan yuklash.
-3. ðŸ“˜ **Facebook Reels:** `RetroFootball` sahifasi (`https://www.facebook.com/share/18ksBCaQxR/`) nomidan avtomatik e'lon qilish.
-4. âœˆï¸ **Telegram Kanal:** [@retrofootball_official](https://t.me/retrofootball_official) ga maxsus toza formatda (xeshteglarsiz, so'zlar ichiga havolalar yashirilgan holda) joylash:
-
-```html
-âš½ Paris Saint-Germain vs Bayern Munich | 2019/20 Champions League Final
-
-ðŸ”¥ Relive the most iconic and legendary football moments!
-
-Follow us:
-ðŸ“º YouTube
-ðŸ“¸ Instagram
-ðŸ“˜ Facebook
-âœˆï¸ Telegram
-```
-
-### ðŸ”„ Rotatsion (Aylanma) Seanslar Qoidasi:
-* Bir kunda bitta akkauntga **4 tadan ortiq video chiqmaydi** (Spamdan 100% himoya).
-* Har bir seansda platformalarga turli xil manba videolari almashinib (rotatsiya bo'lib) chiqadi.
+### ✅ Ruxsat Etilgan Rasmiy Manbalar:
+1. **Futbol (RetroFootball)**:
+   - `https://youtube.com/@epicfoot_us/shorts`
+   - `https://www.youtube.com/@LaPasionx/shorts`
+2. **Koinot (@koinot_sari)**:
+   - `https://www.youtube.com/@BeyondEarthNova/shorts`
+   - `https://www.youtube.com/@universiauni/shorts`
+3. **Telegram Mirror**:
+   - `https://t.me/oldschool_football`
+   - `https://t.me/retrocupfootball`
+   - `https://t.me/romano_tg`
 
 ---
 
-## ðŸŽ¬ 4. HIGGS AI VA KINO/FILM MONETIZATSIYA VORONKASI
+## ⚽ 3. RETROFOOTBALL PIPELINE (Clean Football Standarti)
 
-### 4.1. Higgs AI Vazifalari:
-* **Fotorealistik Harakat:** Eski va mashhur retro-futbol suratlarini 4K sifatda harakatga keltirish (Higgs AI Video Engine).
-* **AI O'zbekcha Dublyaj va Voice Cloning:** Xorijiy hujjatli filmlar, futbol afsonalari intervyularini o'zbek tiliga tabiiy va professional dublyaj qilish.
-* **Dinamik Subtitrlar:** Shorts/Reels uchun ko'zni qamashtiruvchi rangli subtitrlarni integratsiya qilish.
+Futbol roliklarida tomoshabin e'tiborini chalg'itmaslik va professional brend yaratish maqsadida qat'iy standartlar:
 
-### 4.2. Telegram Film Monetizatsiya Voronkasi Qadamlari:
-1. **Shorts / Reels Tizeri:** Filmning eng qiziq 15 soniyasi tarmoqlarga chiqadi $\rightarrow$ *"To'liq filmni o'zbek tilida ko'rish uchun Telegram botga o'ting: `t.me/YoutubeZanjirBot?start=film_101`"*.
-2. **Botda Bepul Demo:** Foydalanuvchi botga kirganda 1 daqiqalik treyler va film tavsifini ko'radi.
-3. **To'lov (Click, Payme, Stars):** Foydalanuvchi qulay to'lov usulini tanlab, to'lovni amalga oshiradi (masalan, 5 000 so'm).
-4. **Filmni Yetkazish:** To'lov tasdiqlangach, bot to'liq filmni xavfsiz (forward qilib bo'lmaydigan) tarzda foydalanuvchiga yuboradi.
-
----
-
-## â° 5. 24/7 DOIMIY AVTOPILOT JADVALI
-
-| Seans | Vaqt | Seans Maqsadi | Platformalar |
-| :--- | :--- | :--- | :--- |
-| ðŸŒ… **1-Seans** | **08:00** | 1-Video Seansi (Rotatsion) | YouTube, Instagram, Facebook, Telegram |
-| ðŸŒ† **2-Seans** | **18:00** | 2-Video Seansi (Rotatsion) | YouTube, Instagram, Facebook, Telegram |
-| ðŸŒ™ **3-Seans** | **21:00** | 3-Video Seansi (*Pik vaqt*) | YouTube, Instagram, Facebook, Telegram |
-| ðŸŒƒ **4-Seans** | **23:30** | 4-Video Seansi (*Tun*) | YouTube, Instagram, Facebook, Telegram |
-
-* **Kafolatli Trigger (Fail-safe):** Kompyuter o'chib-yonsa yoki render bo'layotgan bo'lsa ham, bot o'tkazib yuborilgan seansni darhol aniqlab, e'lon qiladi.
+* **🚫 Kadrda Nol Matn (Zero In-Video Text):**
+  - Videoning hech qaysi qismiga banner, tarjima yoki matnli subtitr qo'yilmaydi.
+  - Video faqat toza futbol o'yini, hissiyotlar va dinamikadan iborat bo'ladi.
+* **🛡️ Mualliflik Belgisi (Variant 5 "ReF"):**
+  - Ekranning yuqori o'ng burchagida mayin, shaffof 3D uslubdagi `ReF` (RetroFootball) belgisi joylashtiriladi.
+* **🧹 Begona Logolarni Tozalash (Delogo):**
+  - Video kadridagi "efooty", "adet ftbal" va boshqa kanal suv belgilari FFmpeg aqlli delogo filtri orqali yo'qotiladi.
+* **🎵 Ovoz va Dinamika:**
+  - O'yinning haqiqiy shovqini va sharhlovchi ovozi yuqori sifatda saqlanadi (`0.95x`), mayin bass musiqasi fon sifatida qo'shiladi.
 
 ---
 
-## ðŸ“Š 6. XARAJATLAR VA RESURS HISOB-KITOBI (Calculation)
+## 🪐 4. @KOINOT_SARI KOSMIK TIZIMI STANDARTLARI
 
-| Resurs / Xizmat | Oylik Sarflanish Hajmi | Rasmiy Tarif | Haqiqiy Xarajat |
-| :--- | :--- | :--- | :--- |
-| ðŸ¤– **AI Tokenlari (Gemini API)** | ~105,000 token/oy | Google Free Tier (1M+ gacha bepul) | **$0.00 (MUTLAQO BEPUL)** |
-| ðŸ“º **YouTube Data API v3** | 4 video/kun = 6,400 kvota (Limit: 10k) | Google Cloud Free Tier | **$0.00 (MUTLAQO BEPUL)** |
-| ðŸ“¸ **Meta Graph API (IG/FB)** | Kunlik 8 ta nashr so'rovi | Meta Developers Free Tier | **$0.00 (MUTLAQO BEPUL)** |
-| âœˆï¸ **Telegram Bot API** | Cheksiz so'rovlar | Telegram API (Cheksiz bepul) | **$0.00 (MUTLAQO BEPUL)** |
-| ðŸ”Œ **Server & MCP Yuklamasi** | ~180MB RAM, 3% CPU | Noutbukda ($0) / VPS Serverda | **$0.00 (PC) / ~$3.50 (VPS)** |
-| ðŸ§  **Higgs AI Obunasi** | Video generatsiya va dublyaj | Higgs AI rasmiy tarifi | **Foydalanuvchi rejasi** |
+Koinot va fazo mavzusidagi videolarni ishlab chiqarish qoidalari:
 
-> [!TIP]
-> **Xulosa:** Tizimning barcha doimiy avtomatizatsiya dasturlari, API ulanishlari, tokenlari va yuklash algoritmlari **$0 (mutlaqo bepul)** ishlaydi.
+* **🎨 Rasmiy Logotip: "Fibonachchi Galaktikasi" (Golden Ratio Spiral)**:
+  - Olamning mukammal uyg'unlik qonuni bo'lgan oltin nisbat shaklida buralib turgan neon-binafsha va firuza rangli Somon Yo'li galaktikasi doiraviy nishon shaklida tayyorlangan (`koinot_fibonacci_badge.png`).
+* **📐 Yuqori Qismdagi Brending Paneli (Header Overlay):**
+  - Begona kanalning yuqori logosi va inglizcha sarlavhasi to'liq yopiladi.
+  - Chap tomonda: Doiraviy "Fibonachchi Galaktikasi" logotipi.
+  - Markazda: `Koinot Sari ✔` (oq bold) va `@koinot_sari` (firuza).
+  - Pastida: Gemini tomonidan o'zbek tiliga moslashtirilgan, tomoshabinni jalb qiluvchi aniq sarlavha/savol.
+* **🎬 Markaziy Fazo Kadrlari va Musiqa:**
+  - Markazdagi kosmik animatsiya, teleskop kadrlari va original fon musiqasiga zarracha tegilmaydi (100% original holatda saqlanadi).
+* **📝 Opisaniye (Tavsif) Tuzilishi:**
+  - Har bir video uchun bitta yagona, qiziqarli o'zbekcha opisaniye generatsiya qilinadi.
+  - Emojilar, ilmiy faktlar, savol va rasmiy xeshteglar (`#koinot #kosmos #astronomiya #fazo #ilm #koinotsari #uzbekistan`).
+
+---
+
+## 🛡️ 5. GEMINI AI VA QAT'IY FAIL-SAFE XAVFSIZLIK TO'SIG'I
+
+Tarjimalar va matnlarni generatsiya qilishda quyidagi xavfsizlik kafolati joriy etilgan:
+
+* **Faqat Rasmiy Gemini 3.6 / 3.x Modellari**:
+  - `gemini-3.6-flash` orqali matnlar adabiy, jozibador va tushunarli o'zbek tilida tayyorlanadi.
+* **Qat'iy To'xtash To'sig'i (Strict Fail-Safe)**:
+  - Agar Gemini API tokeni tugasa, limitga uchrasa (429/503) yoki xatolik yuz bersa, **POST TASHLASH SHU ZAHOTI TO'XTATILADI**.
+  - Tizimdan barcha Google Translate yoki xom matnli zaxiralar butunlay chiqarib tashlangan.
+  - Kanallarga hech qachon xomaki, ruscha yoki sifatsiz matnlar chiqmasligi 100% kafolatlangan.
+
+---
+
+## ⚙️ 6. KO'P AKKAUNTLI NASHR TIZIMI VA ARXITEKTURA
+
+Loyiha quyidagi mustaqil modullardan tashkil topgan:
+
+| Modul Fayli | Vazifasi va Mas'uliyati |
+|---|---|
+| `modules/instagram_direct_uploader.py` | Ko'p akkauntli Instagram yuklovchisi (`account_key="koinot_instagram"`, `"retrofootball"`, `"history_instagram"`). |
+| `modules/clean_football_pipeline.py` | Retrofootball uchun toza, matnsiz, `ReF` markali videolarni tayyorlash. |
+| `modules/scheduler.py` | 24/7 avtomatik rejalashtiruvchi (11:00 va 19:00 futbol, 07:00 va 19:00 koinot). |
+| `modules/channel_mirror.py` | Telegram kanallaridan sifatli postlarni ko'chirish va moslashtirish. |
+| `modules/youtube_uploader.py` | YouTube Data API orqali Shorts premyeralarini avtomatik yuklash. |
+| `modules/telegram_sender.py` | Telegram bot orqali videolarni admin tekshiruviga yuborish. |
+
+---
+
+## 🗄️ 7. MA'LUMOTLAR BAZASI VA NAVBAT TIZIMI
+
+1. **`data/shorts_database.db`**:
+   - `clean_football_posts`: Toza futbol roliklari navbati (YouTube, Instagram va Telegram rotatsiyasi uchun).
+   - `telegram_mirrored_posts`: Telegram mirror postlari tarixi va dublikatdan himoya.
+2. **`data/koinot_queue.db`**:
+   - `koinot_posts`: `@koinot_sari` videolari navbati, rejalashtirilgan vaqtlari (`scheduled_for`) va yuklanish holati (`status = 'queued' / 'posted'`).
+
+---
+
+## ⏰ 8. POSTLAR JADVALI (Daily Schedule)
+
+* **07:00** — 🪐 `@koinot_sari` Instagram Reels (Kosmik video)
+* **11:00** — ⚽ `@retrofootball_official` Dual-Seans (YouTube/TG: Video A | Instagram: Video B)
+* **14:30** — 📸 Retro Football Kunlik Tarixiy Surat (Telegram)
+* **19:00** — 🪐 `@koinot_sari` Instagram Reels (Kosmik video)
+* **19:00** — ⚽ `@retrofootball_official` Dual-Seans (YouTube/TG: Video B | Instagram: Video A)
+* **Har 105 daqiqada** — 🔄 Telegram kanallariga yangi moslashtirilgan xabarlar (Mirror)
+
+---
+
+## 🚀 9. GITHUB REPOZITORIYASI VA JOYLASHTIRISH
+* Barcha yangilanishlar GitHub `master` tarmog'iga muntazam ravishda push qilib boriladi.
+* Har qanday yangi manba yoki modul ushbu Master TZ qoidalariga 100% muvofiq ravishda ulanadi.

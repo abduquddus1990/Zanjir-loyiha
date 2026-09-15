@@ -1,23 +1,24 @@
-# ⚽ Retro Football Multi-Platform Auto Publisher
+# 🚀 Zanjir-Loyiha: Multi-Platform Media & Automation Ecosystem
 
-Avtomatlashtirilgan 4-in-1 tizim:
-- 📺 **YouTube Shorts** (`@retrofootball_official`)
-- ✈️ **Telegram Kanal** (`@retrofootball_official`)
-- 📸 **Instagram Reels** (`@retrofootball_official`)
-- 📘 **Facebook Reels** (`@retrofootball`)
+Ko'p tarmoqli avtomatlashtirilgan media tizimi: YouTube Shorts, Instagram Reels, Facebook Reels va Telegram kanallari uchun kontent ishlab chiqarish va boshqarish.
 
 ---
 
-## 🚀 Ishga tushirish (24/7 Scheduler):
-
-```bash
-python main.py --scheduler
-```
+## 📌 Asosiy Kanallar
+* ⚽ **@retrofootball_official** — Tarixiy futbol o'yinlari, afsonaviy gollar (Toza kadr, 3D `ReF` belgisi).
+* 🪐 **@koinot_sari** — Astronomiya, fazo va kosmos sirlari ("Fibonachchi Galaktikasi" rasmiy brendi).
+* 🏛️ **@yashirin_tarixdan** — Unutilgan tarixiy faktlar va arxeologiya sirlari.
+* 📢 **@romanouzb** — Fabritsio Romano transfer yangiliklari (Tezkor o'zbekcha tarjima).
 
 ---
 
-## ⚙️ O'rnatish:
+## 📋 To'liq Texnik Vazifa (Master TZ v4.0)
+Loyiha arxitekturasi, modullar, qat'iy xavfsizlik to'siqlari va jadval bo'yicha batafsil ma'lumot:
+👉 **[TZ_RetroFootball_Master_Complete.md](TZ_RetroFootball_Master_Complete.md)**
 
-```bash
-pip install yt-dlp google-auth-oauthlib google-api-python-client requests
-```
+---
+
+## 🛡️ Qat'iy Xavfsizlik va Sifat Kafolati
+1. **Zero In-Video Text**: Futbol kadrlarida hech qanday banner yoki matn joylanmaydi.
+2. **Gemini Fail-Safe**: Gemini kvotasi tugasa yoki xatolik yuz bersa, kanallarga xomaki/ruscha matn chiqmasligi uchun nashr darhol to'xtatiladi.
+3. **No Unsafe Scrapers**: Instagramdagi yot sahifalar scraperlari butunlay bloklangan.
