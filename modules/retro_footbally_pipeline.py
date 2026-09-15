@@ -91,30 +91,8 @@ class RetroFootballyPipeline:
             return bool(row and row[0] == "uploaded")
 
     def fetch_channel_reels(self, username="retro_footbally", amount=20) -> list[dict]:
-        from modules.instagram_direct_uploader import InstagramDirectUploader
-        ig = InstagramDirectUploader(config_path=self.config_path)
-        if not ig.login():
-            print("❌ Instagramga ulanib bo'lmadi!")
-            return []
-
-        try:
-            print(f"🔍 @{username} profilidagi Reels videolar tekshirilmoqda...", flush=True)
-            user_id = ig.client.user_id_from_username(username)
-            clips = ig.client.user_clips(user_id, amount=amount)
-            results = []
-            for cl in clips:
-                results.append({
-                    "code": cl.code,
-                    "id": str(cl.id),
-                    "caption": cl.caption_text or "",
-                    "url": f"https://www.instagram.com/reel/{cl.code}/",
-                    "video_url": getattr(cl, "video_url", None)
-                })
-            print(f"✅ Jami {len(results)} ta Reels topildi.", flush=True)
-            return results
-        except Exception as e:
-            print(f"⚠️ Reels olishda xatolik: {e}", flush=True)
-            return []
+        print("⛔ [DISABLED] Instagram @retro_footbally manbasi foydalanuvchi talabiga ko'ra butunlay to'xtatilgan.")
+        return []
 
     def strip_emojis(self, text: str) -> str:
         """HTML entitilarni to'g'rilaydi, barcha smaylik va maxsus belgilarni tozalaydi"""
@@ -138,8 +116,9 @@ class RetroFootballyPipeline:
         )
         cleaned = emoji_pattern.sub("", text)
         cleaned = "".join(ch for ch in cleaned if ch.isprintable() or ch in "\n\r\t")
-        cleaned = re.sub(r'[ \t]+', ' ', cleaned).strip()
-        return html.unescape    def sanitize_text(self, text: str) -> str:
+        return html.unescape(cleaned)
+
+    def sanitize_text(self, text: str) -> str:
         """HTML entitilar, buzilgan kodlar va maxsus belgilarni tozalaydi"""
         if not text:
             return ""
@@ -413,26 +392,8 @@ JSON formatida javob bering:
         return True
 
     def process_all_recent(self, max_count=5):
-        clips = self.fetch_channel_reels("retro_footbally", amount=20)
-        
-        # DdCWAZrugn5 allaqachon yuklangan deb belgilash
-        with sqlite3.connect(self.db_path, timeout=30.0) as conn:
-            c = conn.cursor()
-            c.execute("INSERT OR REPLACE INTO retro_footbally_reels (code, status) VALUES ('DdCWAZrugn5', 'uploaded')")
-            conn.commit()
-
-        processed_now = 0
-        for clip in clips:
-            if processed_now >= max_count:
-                break
-            code = clip["code"]
-            if not self.is_processed(code):
-                ok = self.process_and_upload_single(clip)
-                if ok:
-                    processed_now += 1
-                    time.sleep(10)
-
-        print(f"\n📊 Jami {processed_now} ta yangi Reel to'liq remaster qilinib, YouTube va Instagramga yuklandi!", flush=True)
+        print("⛔ [DISABLED] Instagram @retro_footbally manbasi butunlay to'xtatilgan.")
+        return 0
 
 if __name__ == "__main__":
     pipeline = RetroFootballyPipeline()

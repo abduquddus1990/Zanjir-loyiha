@@ -74,6 +74,13 @@ class DailyScheduler:
         self.last_mirror_check = time.time()
         self.last_reels_check = time.time() - 3600 # First check soon
 
+        self.koinot_schedule = self.config.get("koinot_schedule", ["07:00", "19:00"])
+        self.koinot_db_path = os.path.join(self.base_dir, "data", "koinot_queue.db")
+        self.koinot_uploader = InstagramDirectUploader(config_path=self.config_path, account_key="koinot_instagram")
+        for k_slot in self.koinot_schedule:
+            if now_time >= k_slot:
+                self.executed_slots_today.add(f"{self.current_day_str}_koinot_{k_slot}")
+
     def _load_config(self) -> dict:
         if os.path.exists(self.config_path):
             with open(self.config_path, "r", encoding="utf-8") as f:
@@ -192,6 +199,51 @@ class DailyScheduler:
 
         print(f"🎉 [{slot_name}] Dual-Seans Rotatsiyasi Muvaffaqiyatli Yakunlandi!\n", flush=True)
 
+    def publish_koinot_sari_post(self, slot_name: str):
+        """Koinot Sari uchun navbatdagi kosmik videoni Instagram Reels'ga joylaydi"""
+        print(f"\n🌌 [{slot_name} Seansi] @koinot_sari Instagram Reels tekshirilmoqda...", flush=True)
+        if not os.path.exists(self.koinot_db_path):
+            print("⚠️ Koinot Sari navbat bazasi topilmadi!", flush=True)
+            return
+
+        with sqlite3.connect(self.koinot_db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            c = conn.cursor()
+            c.execute("""
+                SELECT * FROM koinot_posts 
+                WHERE status = 'queued' 
+                ORDER BY id ASC LIMIT 1
+            """)
+            row = c.fetchone()
+            if not row:
+                print("ℹ️ @koinot_sari uchun navbatda yangi video yo'q.", flush=True)
+                return
+
+            post = dict(row)
+            video_path = post["video_path"]
+            caption = post["caption"]
+            title = post["video_title"]
+
+            if not os.path.exists(video_path):
+                print(f"⚠️ Video fayli topilmadi: {video_path}", flush=True)
+                return
+
+            print(f"🚀 [Instagram @koinot_sari] Reels yuklanmoqda: {title}...", flush=True)
+            try:
+                res = self.koinot_uploader.upload_reel(video_path, caption)
+                if res:
+                    c.execute("""
+                        UPDATE koinot_posts 
+                        SET status = 'posted', uploaded_at = CURRENT_TIMESTAMP 
+                        WHERE id = ?
+                    """, (post["id"],))
+                    conn.commit()
+                    print(f"🎉 @koinot_sari Reels muvaffaqiyatli nashr etildi! (Media ID: {res})", flush=True)
+                else:
+                    print("⚠️ @koinot_sari upload_reel natija qaytarmadi.", flush=True)
+            except Exception as e:
+                print(f"⚠️ @koinot_sari yuklashda xatolik: {e}", flush=True)
+
     def run_scheduler_loop(self):
         """24/7 orqa fonda barcha kanallar seanslarini boshqaruvchi sikl"""
         print("=" * 70, flush=True)
@@ -243,13 +295,16 @@ class DailyScheduler:
                 except Exception as e:
                     print(f"⚠️ Telegram Mirror xatoligi: {e}", flush=True)
 
-            # 4. Instagram @retro_footbally tahliliy postlari (Har 2 soatda)
-            if time.time() - self.last_reels_check >= 7200:
-                self.last_reels_check = time.time()
-                try:
-                    self.retro_footbally.process_all_recent(max_count=2)
-                except Exception as e:
-                    print(f"⚠️ Instagram @retro_footbally monitor xatoligi: {e}", flush=True)
+            # 4. Koinot Sari seanslari (Har kuni 07:00 va 19:00)
+            for k_slot in self.koinot_schedule:
+                k_slot_key = f"{today_str}_koinot_{k_slot}"
+                if time_str >= k_slot and k_slot_key not in self.executed_slots_today:
+                    print(f"\n🚀 [Avto-Trigger] @koinot_sari {k_slot} seansi vaqti keldi!", flush=True)
+                    self.executed_slots_today.add(k_slot_key)
+                    try:
+                        self.publish_koinot_sari_post(k_slot)
+                    except Exception as e:
+                        print(f"⚠️ @koinot_sari post yuklash xatoligi: {e}", flush=True)
 
             time.sleep(30)
 
