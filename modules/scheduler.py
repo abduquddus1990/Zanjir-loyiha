@@ -5,6 +5,12 @@ import json
 import sqlite3
 from datetime import datetime
 
+project_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if project_dir and project_dir not in sys.path:
+    sys.path.insert(0, project_dir)
+if project_dir:
+    os.chdir(project_dir)
+
 from modules.database import VideoDatabase
 from modules.channel_scraper import ChannelScraper
 from modules.shorts_uniquifier import ShortsUniquifier
@@ -22,10 +28,6 @@ if sys.stdout.encoding != 'utf-8':
         sys.stdout.reconfigure(encoding='utf-8')
     except Exception:
         pass
-
-project_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if project_dir:
-    os.chdir(project_dir)
 
 class DailyScheduler:
     def __init__(self, config_path="config.json"):
