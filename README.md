@@ -19,6 +19,7 @@ Loyiha arxitekturasi, modullar, qat'iy xavfsizlik to'siqlari va jadval bo'yicha 
 ---
 
 ## 🛡️ Qat'iy Xavfsizlik va Sifat Kafolati
-1. **Zero In-Video Text**: Futbol kadrlarida hech qanday banner yoki matn joylanmaydi.
+1. **Faqat hook yozuvi**: Kadr tepasida qisqa, faktcheker tasdiqlagan o'zbekcha hook; banner va subtitr yo'q.
 2. **Gemini Fail-Safe**: Gemini kvotasi tugasa yoki xatolik yuz bersa, kanallarga xomaki/ruscha matn chiqmasligi uchun nashr darhol to'xtatiladi.
-3. **No Unsafe Scrapers**: Instagramdagi yot sahifalar scraperlari butunlay bloklangan.
+3. **Sodiq tarjima**: Kadrdagi matn Gemini tomonidan videodan o'qiladi va ikki bosqichda tekshiriladi.
+4. **No Unsafe Scrapers**: Instagramdagi yot sahifalar scraperlari butunlay bloklangan.

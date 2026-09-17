@@ -8,7 +8,7 @@ if sys.stdout.encoding != 'utf-8':
     except Exception:
         pass
 
-token = "8831183905:AAHWLcahkspQIL9zPxlw7Tgl0zMKJjPhxJA"
+token = __import__("json").load(open(__import__("os").path.join(__import__("os").path.dirname(__import__("os").path.abspath(__file__)), "config.json"), encoding="utf-8"))["telegram_bot_token"]
 chat_id = "@retrofootball_official"
 msg_id = 35
 

@@ -1,9 +1,9 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 import os
 import requests
 import json
 
-token = "8831183905:AAEXRUHo1qDkelq702cfPV95WJtfakXBSdE"
+token = __import__("json").load(open(__import__("os").path.join(__import__("os").path.dirname(__import__("os").path.abspath(__file__)), "config.json"), encoding="utf-8"))["telegram_bot_token"]
 channel = "@retrofootball_official"
 
 video_url = "https://instagram.ftas7-2.fna.fbcdn.net/o1/v/t2/f2/m86/AQM3KsbGdRRaNI9hpumhvY8-t5fn0TrxZkb0xzC8-Ig6j"

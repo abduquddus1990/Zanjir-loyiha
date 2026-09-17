@@ -35,7 +35,9 @@ class MultiPlatformPublisher:
 
     def generate_english_caption(self, title: str) -> str:
         """Telegram uchun xeshtegsiz, so'z ichiga link yashirilgan toza shablon"""
-        clean_title = title.replace("#shorts", "").strip()
+        import html
+        # parse_mode=HTML: sarlavhadagi <, >, & belgilari Telegram "can't parse entities" xatosini bermasligi uchun escape
+        clean_title = html.escape(html.unescape(title).replace("#shorts", "").strip())
         caption = (
             f"⚽ <b>{clean_title}</b>\n\n"
             f"🔥 Futbol tarixidagi eng mashhur va afsonaviy lahzalarni qayta his eting!\n\n"

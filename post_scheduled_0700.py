@@ -1,11 +1,11 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 import os
 import requests
 import json
 from datetime import datetime
 
 base_dir = os.path.dirname(os.path.abspath(__file__))
-token = "8831183905:AAEXRUHo1qDkelq702cfPV95WJtfakXBSdE"
+token = __import__("json").load(open(__import__("os").path.join(__import__("os").path.dirname(__import__("os").path.abspath(__file__)), "config.json"), encoding="utf-8"))["telegram_bot_token"]
 channel = "@retrofootball_official"
 
 video_dir = os.path.join(base_dir, "data", "scheduled_posts")

@@ -179,20 +179,8 @@ TALABLAR:
                 except Exception as e:
                     print(f"⚠️ Gemini ({model_name}) tarjima xatoligi: {e}", flush=True)
 
-        # 2-usul: Zaxira Google Translate API
-        for attempt in range(3):
-            try:
-                url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=ru&tl=uz&dt=t&q=" + urllib.parse.quote(cleaned)
-                req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'})
-                with urllib.request.urlopen(req, timeout=12) as response:
-                    res_data = json.loads(response.read().decode('utf-8'))
-                    translated = "".join([part[0] for part in res_data[0] if part[0]])
-                    if translated and len(translated.strip()) >= 3:
-                        res_clean = html.unescape(re.sub(r'[😆😂🤣😁😄😃😍🥰😅🔵🔴⚪️⚫️]+', '', translated).strip())
-                        return res_clean
-            except Exception:
-                time.sleep(1)
-
+        # TZ 5-bo'lim (Strict Fail-Safe): Google Translate zaxirasi olib tashlandi - u "so'zma-so'z", chala
+        # va noto'g'ri (masalan 1-shaxsga o'tgan) tarjimalar berardi. Gemini ishlamasa post tashlab ketiladi.
         return ""
 
     def format_caption(self, translated_text: str, footer_type: str = "retro", target_channel: str = "@retrofootball_official") -> str:
@@ -200,8 +188,10 @@ TALABLAR:
         if not translated_text or len(translated_text.strip()) < 3:
             return ""
 
-        clean_text = translated_text.strip()
-        
+        import html
+        # Tarjima matni HTML parse_mode'da yuboriladi - <, >, & belgilari postni buzmasligi uchun escape
+        clean_text = html.escape(translated_text.strip(), quote=False)
+
         if footer_type == "romano":
             target_username = target_channel.lstrip("@")
             footer = (

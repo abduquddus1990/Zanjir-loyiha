@@ -69,14 +69,21 @@ class CleanFootballPipeline:
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """)
+            c.execute("PRAGMA table_info(clean_football_posts)")
+            cols = [col[1] for col in c.fetchall()]
+            if "youtube_description" not in cols:
+                c.execute("ALTER TABLE clean_football_posts ADD COLUMN youtube_description TEXT")
+            if "tags" not in cols:
+                c.execute("ALTER TABLE clean_football_posts ADD COLUMN tags TEXT")
             conn.commit()
 
     def is_processed(self, video_id: str) -> bool:
+        """Bazada har qanday statusda (ready / in_rotation / completed / posted) bo'lsa - qayta tayyorlanmaydi.
+        Avval faqat 'posted' tekshirilardi, scheduler esa 'completed' qo'yardi -> bir xil video qayta navbatga tushib, YouTube'ga takror yuklanardi."""
         with sqlite3.connect(self.db_path, timeout=30.0) as conn:
             c = conn.cursor()
-            c.execute("SELECT status FROM clean_football_posts WHERE video_id = ?", (video_id,))
-            row = c.fetchone()
-            return bool(row and row[0] == 'posted')
+            c.execute("SELECT 1 FROM clean_football_posts WHERE video_id = ?", (video_id,))
+            return c.fetchone() is not None
 
     def fetch_latest_shorts(self, channels=None, limit_per_channel=5) -> list[dict]:
         if not channels:
@@ -161,263 +168,305 @@ class CleanFootballPipeline:
         text = text.replace("&quot;", '"').replace("&amp;", '&').replace("&lt;", '<').replace("&gt;", '>')
         return text.strip()
 
-    def generate_uzbek_metadata(self, raw_title: str) -> dict:
-        """Gemini AI orqali O'zbekcha va Inglizcha mukammal ikki tilli sarlavha va tavsiflar yaratish"""
-        api_key = self.config.get("gemini_api_key")
-        clean_title = re.sub(r'[🔥⚽️✨]+', '', raw_title).strip()
-        
-        if api_key:
-            models_to_try = ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-flash-latest"]
-            for model_name in models_to_try:
-                try:
-                    import google.generativeai as genai
-                    genai.configure(api_key=api_key)
-                    model = genai.GenerativeModel(model_name)
+    # ================================================================== V2: qisqa, ovozli, 9:16 Shorts
+    CANVAS_W, CANVAS_H, TOP_BAND = 1080, 1920, 300
+    EMOJI_RE = re.compile("[\U00010000-\U0010FFFF\u2600-\u27BF\u2B00-\u2BFF\u2300-\u23FF\u2190-\u21FF\uFE0F\uFE0E\u200D\u20E3]+")
 
-                    prompt = f"""
-Siz professional xalqaro futbol media muharririsiz.
-Futbol videosi sarlavhasi / mavzusi: "{clean_title}"
+    def strip_emojis(self, text: str) -> str:
+        return re.sub(r"\s{2,}", " ", self.EMOJI_RE.sub("", self.sanitize_text(text or ""))).strip()
 
-Vazifa:
-1. uzbek_title: O'zbek tilida qisqa, jozibador, 100% to'liq va grammatik tugallangan sarlavha (maksimal 60 belgi).
-2. english_title: English catchy, short, and engaging title (max 60 chars).
-3. uzbek_caption: Instagram va Telegram uchun o'zbek tilida to'liq, mazmunli va qiziqarli hikoya/tavsif (oxirida savol bilan). HECH QANDAY HTML kodlari (&#39;, &#10;) bo'lmasin.
-4. english_caption: Short engaging English description.
-5. youtube_description: YouTube Shorts uchun IKKI TILLI (Bilingual - English + Uzbek) to'liq va chiroyli tavsif.
+    def _gemini(self):
+        from modules.gemini_client import GeminiClient
 
-JSON formatida javob bering:
-```json
-{{
-  "uzbek_title": "...",
-  "english_title": "...",
-  "uzbek_caption": "...",
-  "english_caption": "...",
-  "youtube_description": "..."
-}}
-```
-"""
-                    resp = model.generate_content(prompt)
-                    raw = resp.text
-                    if "```json" in raw:
-                        raw = raw.split("```json")[1].split("```")[0].strip()
-                    elif "```" in raw:
-                        raw = raw.split("```")[1].split("```")[0].strip()
-                    data = json.loads(raw)
-                    for k in data:
-                        if isinstance(data[k], str):
-                            data[k] = self.sanitize_text(data[k])
-                    if data.get("uzbek_title"):
-                        return data
-                except Exception as e:
-                    print(f"⚠️ Gemini ({model_name}) sarlavha ogohlantirish: {e}", flush=True)
+        if not hasattr(self, "_gemini_client"):
+            self._gemini_client = GeminiClient(self.config.get("gemini_api_key", ""), self.config.get("gemini_models"))
+        return self._gemini_client
 
-        # Fallback agar AI ishlamasa
-        uz_title = f"{clean_title} | Afsonaviy to'qnashuv"
-        en_title = f"{clean_title} | Legendary Match"
-        uz_caption = f"⚽ {clean_title} | Futbol tarixidagi unutilmas bahs!\n\nBizni kuzatib boring: @retrofootball_official\n\n#retrofootball #football #soccer"
-        en_caption = f"⚽ {clean_title} | Legendary moment in football history!\n\nFollow us: @retrofootball_official\n\n#shorts #football #soccer"
-        yt_desc = f"{en_title}\n\n{en_caption}\n\n---\n🇺🇿 {uz_title}\n\n{uz_caption}"
+    @staticmethod
+    def probe(video_path: str) -> dict:
+        out = subprocess.check_output([
+            "ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height:format=duration",
+            "-of", "json", video_path], text=True)
+        data = json.loads(out)
+        v = next((s for s in data["streams"] if s.get("codec_type") == "video"), {})
         return {
-            "uzbek_title": uz_title,
-            "english_title": en_title,
-            "uzbek_caption": uz_caption,
-            "english_caption": en_caption,
-            "youtube_description": yt_desc
+            "width": int(v.get("width", 0)), "height": int(v.get("height", 0)),
+            "duration": float(data.get("format", {}).get("duration", 0)),
+            "has_audio": any(s.get("codec_type") == "audio" for s in data["streams"]),
         }
 
-    def get_video_dimensions(self, video_path: str) -> tuple[int, int]:
-        try:
-            import cv2
-            cap = cv2.VideoCapture(video_path)
-            w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-            h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-            cap.release()
-            if w > 0 and h > 0:
-                return w, h
-        except Exception:
-            pass
-        return 1080, 1440
+    def analyze_football(self, raw_path: str, raw_title: str, duration: float) -> dict:
+        """Gemini videoni ko'rib: eng yaxshi lahza, hook, o'zbekcha hikoya, sarlavha, tavsif, teglar va begona logolar."""
+        prompt = f"""
+Siz o'zbek futbol Shorts kanali (@retrofootball_official) uchun tajribali muharrir va sport sharhlovchisisiz.
+Video manbasi sarlavhasi: "{raw_title}". Video uzunligi: {duration:.1f} soniya.
 
-    def detect_watermarks_ai(self, raw_video_path: str, channel_url: str = "") -> list[str]:
-        """Video kadrini tahlil qilib, efooty yoki boshqa kanal begona logotiplarini topadi va FFmpeg delogo filtrlarini tuzadi"""
-        w, h = self.get_video_dimensions(raw_video_path)
-        delogo_filters = []
-        sample_frame = os.path.join(self.downloads_dir, f"temp_sample_{os.path.basename(raw_video_path)}.jpg")
-
-        # Kadrni ajratib olish
-        try:
-            subprocess.run([
-                "ffmpeg", "-y", "-ss", "00:00:03", "-i", raw_video_path,
-                "-vframes", "1", sample_frame
-            ], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except Exception:
-            pass
-
-        # 1. Agar kanal epicfooty bo'lsa yoki default badge orasi bo'lsa
-        is_epicfooty = "epicfoot" in channel_url.lower() or "epicfoot" in raw_video_path.lower()
-        if is_epicfooty:
-            scale_x = w / 1080.0
-            scale_y = h / 1440.0
-            efooty_x = max(0, int(420 * scale_x))
-            efooty_y = max(0, int(1160 * scale_y))
-            efooty_w = min(w - efooty_x, int(220 * scale_x))
-            efooty_h = min(h - efooty_y, int(55 * scale_y))
-            delogo_filters.append(f"delogo=x={efooty_x}:y={efooty_y}:w={efooty_w}:h={efooty_h}")
-
-        # 2. AI (Gemini Vision) orqali boshqa barcha begona suv belgilarini skanerlash
-        api_key = self.config.get("gemini_api_key")
-        if api_key and os.path.exists(sample_frame):
-            try:
-                import google.generativeai as genai
-                from PIL import Image
-                genai.configure(api_key=api_key)
-                model = genai.GenerativeModel("gemini-3.6-flash")
-
-                prompt = """
-Scan this football video frame carefully for any third-party channel watermark, channel name, handle, or creator logo (e.g. "efooty", @username, watermark text).
-Do not flag official club crests, match score, or standard football elements.
-If found, return JSON with normalized box_2d [ymin, xmin, ymax, xmax] on a scale of 0 to 1000:
-```json
-{
-  "has_watermark": true,
-  "watermarks": [
-    {"label": "watermark_name", "box_2d": [ymin, xmin, ymax, xmax]}
-  ]
-}
-```
-If no third-party watermark exists:
-```json
-{
-  "has_watermark": false,
-  "watermarks": []
-}
-```
+Videoni DIQQAT bilan ko'ring (tablo, ko'rinadigan yozuvlar, voqealar) va quyidagilarni JSON'da qaytaring:
+- "highlight_start", "highlight_end": eng qiziqarli 25-45 soniyalik bo'lak (sekundlarda, son). Asosiy lahza (gol, sejv,
+  mahorat) bo'lak ichida bo'lsin, boshlanishi darhol qiziqarli bo'lsin.
+- "hook_uz": kadr tepasiga yoziladigan o'zbekcha qisqa hook, 45 belgigacha, emojisiz. Tomoshabinni to'xtatsin, lekin yolg'on bo'lmasin.
+- "narration_uz": shu bo'lak uchun o'zbekcha ovozli hikoya matni. Uzunligi bo'lak davomiyligiga mos: har soniyaga ~2 so'z,
+  eng ko'pi (bo'lak_soniyasi - 2) * 2 so'z. Jonli sharhlovchi uslubida: bo'lakda KO'RINAYOTGAN harakat, atmosfera, jamoalar,
+  turnir va yil. QAT'IY TAQIQ: yakuniy hisob, hisob qaysi jamoa foydasiga ekanini talqin qilish, gol muallifi, daqiqa, rekord,
+  statistika - agar ular sarlavhada so'zma-so'z yozilmagan bo'lsa. Tablodagi raqamni qaysi jamoaniki ekanini aniq bilmasangiz, tilga olmang.
+  Aniq bo'lmagan narsani aytgandan ko'ra umumiyroq gapirish afzal.
+- "uzbek_title": YouTube sarlavhasi, 70 belgigacha, o'zbekcha. Jamoa va futbolchi nomlari ASL lotin yozuvida
+  (Manchester United, Real Madrid, Tottenham - "Yunayted", "Tottenxem" EMAS).
+- "uzbek_caption": Instagram/Telegram uchun 2-4 qisqa abzas, oxirida savol, emojilar mumkin.
+- "youtube_description": YouTube tavsifi (o'zbekcha, 3-5 qator, savol bilan).
+- "tags": 8-12 ta aniq teg (jamoalar, turnir, yil, futbolchilar, "futbol", "football").
+- "watermarks": boshqa kanal suv belgilari/nomlari (masalan "efooty", @handle) - [ymin, xmin, ymax, xmax] 0-1000 shkalada.
+  Klub gerblari, tablo, reklama bannerlari suv belgisi EMAS.
+- "known_facts": hikoyada ishlatilgan faktlar ro'yxati va har birining manbasi ("tablo", "sarlavha", "video", "umum ma'lum").
+- "confidence": 0-1, matnlar to'g'riligiga ishonch.
 """
-                img = Image.open(sample_frame)
-                resp = model.generate_content([prompt, img])
-                raw = resp.text
-                if "```json" in raw:
-                    raw = raw.split("```json")[1].split("```")[0].strip()
-                elif "```" in raw:
-                    raw = raw.split("```")[1].split("```")[0].strip()
-                data = json.loads(raw)
-                
-                if data.get("has_watermark") and data.get("watermarks"):
-                    for item in data["watermarks"]:
-                        box = item.get("box_2d", [])
-                        if len(box) == 4:
-                            ymin, xmin, ymax, xmax = box
-                            # 0-1000 shkaladan piksellarga o'girish
-                            bx = max(0, int((xmin / 1000.0) * w) - 5)
-                            by = max(0, int((ymin / 1000.0) * h) - 5)
-                            bw = min(w - bx, int(((xmax - xmin) / 1000.0) * w) + 10)
-                            bh = min(h - by, int(((ymax - ymin) / 1000.0) * h) + 10)
-                            
-                            # Dublikat bo'lmasligini tekshirish
-                            filter_item = f"delogo=x={bx}:y={by}:w={bw}:h={bh}"
-                            if not any(f"x={bx}" in f for f in delogo_filters):
-                                delogo_filters.append(filter_item)
-                                print(f"🔍 AI begona logotipni aniqladi va o'chiradi ({item.get('label', 'watermark')}): {filter_item}", flush=True)
-            except Exception as e:
-                print(f"⚠️ AI logotip skanerlash ogohlantirish: {e}", flush=True)
+        g = self._gemini()
+        data = g.json([g.video_part(raw_path), prompt], temperature=0.4)
+        for key in ("highlight_start", "highlight_end", "hook_uz", "narration_uz", "uzbek_title", "uzbek_caption"):
+            if data.get(key) in (None, ""):
+                raise RuntimeError(f"Gemini javobida '{key}' yo'q (Fail-Safe)")
+        if float(data.get("confidence", 0)) < 0.6:
+            raise RuntimeError(f"Gemini matnlariga ishonch past ({data.get('confidence')})")
+        return data
 
-        if os.path.exists(sample_frame):
-            try:
-                os.remove(sample_frame)
-            except Exception:
-                pass
+    def verify_football(self, raw_title: str, data: dict) -> dict:
+        """Mustaqil faktcheker: uydirma faktlar, noto'g'ri nomlar va grammatikani tekshiradi va tuzatadi."""
+        prompt = f"""
+Siz qat'iy futbol faktcheker-muharririsiz. Manba sarlavhasi: "{raw_title}".
+Muharrir ishlatgan faktlar: {json.dumps(data.get("known_facts", []), ensure_ascii=False)}
+Tekshiriladigan matnlar:
+hook_uz: {json.dumps(data["hook_uz"], ensure_ascii=False)}
+uzbek_title: {json.dumps(data["uzbek_title"], ensure_ascii=False)}
+narration_uz: {json.dumps(data["narration_uz"], ensure_ascii=False)}
 
-        return delogo_filters
+Tekshiring: (1) sarlavhada so'zma-so'z yozilmagan har qanday yakuniy hisob, hisob ketma-ketligi, qaysi jamoa oldinda ekani,
+gol muallifi, daqiqa, rekord yoki statistika - TO'LIQ olib tashlang (ular to'g'ri ko'rinsa ham), matnni umumiyroq qiling;
+(2) jamoa/futbolchi nomlari asl lotin yozuvida; (3) tabiiy, grammatik o'zbek tili; (4) hook 45 belgigacha, sarlavha 70 gacha, emojisiz.
+JSON qaytaring: {{"ok": true/false, "issues": ["..."], "hook_uz": "...", "uzbek_title": "...", "narration_uz": "..."}}
+Maydonlarda yakuniy (kerak bo'lsa tuzatilgan) matnni bering.
+"""
+        res = self._gemini().json([prompt])
+        if res.get("issues"):
+            print(f"🛠 Faktcheker izohlari: {res['issues']}", flush=True)
+        for key in ("hook_uz", "uzbek_title", "narration_uz"):
+            val = self.strip_emojis(res.get(key) or "")
+            if not val:
+                raise RuntimeError(f"Faktcheker '{key}' ni tasdiqlamadi (Fail-Safe)")
+            data[key] = val
+        return data
 
-    def process_video_with_watermark(self, raw_video_path: str, video_id: str, channel_url: str = "") -> tuple[str, str]:
-        """Video sifatini buzmasdan, begona logolarni (efooty va boshqalar) o'chirib, o'ng yuqori qismiga Variant 5 ReF logotipini joylash"""
-        stamped_video = os.path.join(self.output_dir, f"ref_{video_id}.mp4")
-        cover_image = os.path.join(self.output_dir, f"ref_{video_id}_cover.jpg")
-        watermark_png = os.path.join(self.downloads_dir, f"watermark_ref.png")
+    def synthesize_narration(self, text: str, out_path: str) -> float:
+        import asyncio
+        import edge_tts
 
-        self.create_variant5_watermark(watermark_png, size=(160, 65))
+        voice = self.config.get("football_tts_voice", "uz-UZ-SardorNeural")
 
-        # 1. AI orqali begona logolarni topish va delogo filtrlarini tuzish
-        delogo_filters = self.detect_watermarks_ai(raw_video_path, channel_url=channel_url)
-        
-        if delogo_filters:
-            delogo_str = ",".join(delogo_filters)
-            filter_str = f"[0:v]{delogo_str}[cleaned];[cleaned][1:v]overlay=W-w-35:55[v]"
-            print(f"✨ Begona yozuvlar ({len(delogo_filters)} ta) tozalanmoqda...", flush=True)
+        async def _run():
+            await edge_tts.Communicate(text, voice, rate="+6%").save(out_path)
+
+        asyncio.run(_run())
+        return self.probe(out_path)["duration"]
+
+    def pick_music(self, video_id: str) -> tuple[str, str] | tuple[None, None]:
+        """music/licensed ichidan (credits.json bilan) video_id bo'yicha barqaror tanlov."""
+        lic_dir = os.path.join(self.base_dir, "music", "licensed")
+        credits_path = os.path.join(lic_dir, "credits.json")
+        if not os.path.exists(credits_path):
+            return None, None
+        with open(credits_path, "r", encoding="utf-8") as f:
+            credits = json.load(f)
+        tracks = sorted(t for t in credits if os.path.exists(os.path.join(lic_dir, t)))
+        if not tracks:
+            return None, None
+        track = tracks[sum(map(ord, video_id)) % len(tracks)]
+        return os.path.join(lic_dir, track), credits[track]["credit"]
+
+    def create_short_overlay(self, path: str, hook: str, fg_y: int, fg_h: int) -> None:
+        img = Image.new("RGBA", (self.CANVAS_W, self.CANVAS_H), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(img)
+        bold = r"C:\Windows\Fonts\segoeuib.ttf" if os.path.exists(r"C:\Windows\Fonts\segoeuib.ttf") else self.font_righteous
+        band_h = fg_y
+        pad = 60
+        for size in (76, 68, 60, 54, 48):
+            font = ImageFont.truetype(bold, size)
+            words, lines, cur = hook.split(), [], ""
+            for w in words:
+                trial = f"{cur} {w}".strip()
+                if draw.textlength(trial, font=font) <= self.CANVAS_W - 2 * pad:
+                    cur = trial
+                else:
+                    lines.append(cur)
+                    cur = w
+            lines.append(cur)
+            line_h = int(size * 1.22)
+            if len(lines) <= 3 and len(lines) * line_h <= band_h - 60:
+                break
+        y = max(40, (band_h - len(lines) * line_h) // 2)
+        for line in lines:
+            tw = draw.textlength(line, font=font)
+            x = (self.CANVAS_W - tw) / 2
+            for off in range(1, 5):
+                draw.text((x + off, y + off), line, font=font, fill=(0, 0, 0, 150))
+            draw.text((x, y), line, font=font, fill=(255, 255, 255, 255))
+            y += line_h
+
+        wm_path = os.path.join(self.downloads_dir, "watermark_ref.png")
+        self.create_variant5_watermark(wm_path, size=(160, 65))
+        wm = Image.open(wm_path).convert("RGBA")
+        img.paste(wm, (self.CANVAS_W - wm.width - 35, fg_y + 25), wm)
+        img.save(path, "PNG")
+
+    def render_short(self, raw_path: str, video_id: str, info: dict, start: float, dur: float,
+                     delogo: list[str], hook: str, narration_path: str, narration_dur: float,
+                     music_path: str | None) -> tuple[str, str]:
+        out_video = os.path.join(self.output_dir, f"ref_{video_id}.mp4")
+        cover = os.path.join(self.output_dir, f"ref_{video_id}_cover.jpg")
+        overlay = os.path.join(self.downloads_dir, f"overlay_{video_id}.png")
+
+        box_h = self.CANVAS_H - self.TOP_BAND
+        scale = min(self.CANVAS_W / info["width"], box_h / info["height"])
+        fg_w = int(info["width"] * scale) // 2 * 2
+        fg_h = int(info["height"] * scale) // 2 * 2
+        fg_y = self.TOP_BAND + (box_h - fg_h) // 2
+        self.create_short_overlay(overlay, hook, fg_y, fg_h)
+
+        tempo = 1.0
+        speech_room = dur - 1.0
+        if narration_dur > speech_room:
+            tempo = min(1.15, narration_dur / speech_room)
+
+        clean = (",".join(delogo) + ",") if delogo else ""
+        vf = (
+            f"[0:v]{clean}split=2[a][b];"
+            f"[a]scale={self.CANVAS_W}:{self.CANVAS_H}:force_original_aspect_ratio=increase,crop={self.CANVAS_W}:{self.CANVAS_H},"
+            f"boxblur=30:2,eq=brightness=-0.22:saturation=0.8[bg];"
+            f"[b]scale={fg_w}:{fg_h}[fg];"
+            f"[bg][fg]overlay=(W-w)/2:{fg_y}[base];[base][1:v]overlay=0:0,fps=30,format=yuv420p[v]"
+        )
+        orig = "[0:a]volume=0.55[orig]" if info["has_audio"] else f"anullsrc=r=48000:cl=stereo,atrim=0:{dur}[orig]"
+        n_in = "[2:a]"
+        af = f"{orig};{n_in}atempo={tempo:.3f},adelay=500|500,apad,asplit=3[nar][sc1][sc2];" \
+             f"[orig][sc1]sidechaincompress=threshold=0.02:ratio=10:attack=15:release=450[origd];"
+        mix_inputs = "[origd][nar]"
+        n_mix = 2
+        inputs = ["-ss", f"{start:.2f}", "-t", f"{dur:.2f}", "-i", raw_path, "-i", overlay, "-i", narration_path]
+        if music_path:
+            inputs += ["-stream_loop", "-1", "-i", music_path]
+            af += (f"[3:a]volume=0.22,afade=t=in:d=1.2,afade=t=out:st={max(0, dur - 2):.2f}:d=2[mus];"
+                   f"[mus][sc2]sidechaincompress=threshold=0.02:ratio=6:attack=15:release=600[musd];")
+            mix_inputs += "[musd]"
+            n_mix = 3
         else:
-            filter_str = "[0:v][1:v]overlay=W-w-35:55[v]"
+            af += "[sc2]anullsink;"
+        af += f"{mix_inputs}amix=inputs={n_mix}:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,atrim=0:{dur:.2f}[aout]"
 
-        cmd = [
-            "ffmpeg", "-y",
-            "-i", raw_video_path,
-            "-i", watermark_png,
-            "-filter_complex", filter_str,
-            "-map", "[v]",
-            "-map", "0:a?",
-            "-c:v", "libx264",
-            "-preset", "faster",
-            "-crf", "22",
-            "-pix_fmt", "yuv420p",
-            "-c:a", "copy",
-            stamped_video
-        ]
+        cmd = ["ffmpeg", "-y", *inputs, "-filter_complex", f"{vf};{af}",
+               "-map", "[v]", "-map", "[aout]", "-t", f"{dur:.2f}",
+               "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-profile:v", "high",
+               "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", out_video]
+        res = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                             text=True, encoding="utf-8", errors="replace")
+        if res.returncode != 0:
+            raise RuntimeError(f"FFmpeg render xatoligi: {res.stderr[-800:]}")
 
-        print(f"🎬 Video ReF logotipi bilan montaj qilinmoqda: {stamped_video}...", flush=True)
-        subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["ffmpeg", "-y", "-ss", "1.0", "-i", out_video, "-vframes", "1", "-q:v", "2", cover],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return out_video, cover
 
-        # Cover yaratish
-        thumb_cmd = [
-            "ffmpeg", "-y",
-            "-ss", "00:00:02",
-            "-i", stamped_video,
-            "-vframes", "1",
-            "-q:v", "2",
-            cover_image
-        ]
-        subprocess.run(thumb_cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    def epicfooty_delogo(self, channel_url: str, raw_path: str, w: int, h: int) -> list[str]:
+        if "epicfoot" not in (channel_url or "").lower():
+            return []
+        sx, sy = w / 1080.0, h / 1440.0
+        x, y = int(420 * sx), int(1160 * sy)
+        return [f"delogo=x={x}:y={y}:w={min(w - x - 1, int(220 * sx))}:h={min(h - y - 1, int(55 * sy))}"]
 
-        return stamped_video, cover_image
+    def boxes_to_delogo(self, boxes: list, w: int, h: int) -> list[str]:
+        filters = []
+        for item in boxes or []:
+            box = item.get("box_2d") if isinstance(item, dict) else item
+            if not isinstance(box, (list, tuple)) or len(box) != 4:
+                continue
+            ymin, xmin, ymax, xmax = [float(v) for v in box]
+            bx = max(1, int(xmin / 1000 * w) - 6)
+            by = max(1, int(ymin / 1000 * h) - 6)
+            bw = min(w - bx - 1, int((xmax - xmin) / 1000 * w) + 12)
+            bh = min(h - by - 1, int((ymax - ymin) / 1000 * h) + 12)
+            if bw > 4 and bh > 4 and bw < w * 0.6 and bh < h * 0.25:
+                f = f"delogo=x={bx}:y={by}:w={bw}:h={bh}"
+                if f not in filters:
+                    filters.append(f)
+        return filters
 
-    def prepare_single_video(self, video_info: dict) -> dict:
+    def prepare_single_video(self, video_info: dict, force: bool = False) -> dict:
         v_id = video_info["video_id"]
         raw_title = video_info.get("title", "")
-        url = video_info["url"]
         channel = video_info.get("channel", "")
 
-        print(f"\n⚡ Yangi toza video tayyorlanmoqda: {v_id} ({raw_title})", flush=True)
+        if self.is_processed(v_id) and not force:
+            raise RuntimeError(f"{v_id} allaqachon bazada bor - qayta tayyorlanmaydi (dublikatdan himoya)")
 
-        # 1. Yuklab olish
-        raw_path = self.download_short(url, v_id)
+        print(f"\n⚡ [V2] Video tayyorlanmoqda: {v_id} ({raw_title})", flush=True)
+        raw_path = self.download_short(video_info["url"], v_id)
+        info = self.probe(raw_path)
 
-        # 2. Begona logolarni o'chirib, ReF logotipi bilan mualliflik belgisini qo'yish
-        stamped_path, cover_path = self.process_video_with_watermark(raw_path, v_id, channel_url=channel)
+        data = self.analyze_football(raw_path, raw_title, info["duration"])
+        data = self.verify_football(raw_title, data)
 
-        # 3. O'zbekcha va inglizcha metadata
-        meta = self.generate_uzbek_metadata(raw_title)
-        uz_title = meta.get("uzbek_title", raw_title)
-        en_title = meta.get("english_title", raw_title)
-        uz_caption = meta.get("uzbek_caption", raw_title)
-        yt_desc = meta.get("youtube_description", uz_caption)
+        start = max(0.0, float(data["highlight_start"]))
+        end = min(info["duration"], float(data["highlight_end"]))
+        dur = end - start
+        if dur < 20:
+            end = min(info["duration"], start + 30)
+            start = max(0.0, end - 30)
+        elif dur > 50:
+            end = start + 45
+        dur = end - start
 
-        # 4. Bazaga yozish
+        narration_path = os.path.join(self.downloads_dir, f"narration_{v_id}.mp3")
+        n_dur = self.synthesize_narration(data["narration_uz"], narration_path)
+        if n_dur * (1 / 1.15) > dur - 1.0:
+            dur = min(58.0, info["duration"] - start, n_dur / 1.15 + 1.5)
+            if n_dur / 1.15 > dur - 1.0:
+                raise RuntimeError(f"Hikoya ({n_dur:.1f}s) video bo'lagiga ({dur:.1f}s) sig'madi")
+
+        # Gemini aniq joyni topgan bo'lsa qattiq koordinata ishlatilmaydi (u tablodagi hisobni xiralashtirishi mumkin)
+        delogo = self.boxes_to_delogo(data.get("watermarks"), info["width"], info["height"])
+        if not delogo:
+            delogo = self.epicfooty_delogo(channel, raw_path, info["width"], info["height"])
+        music_path, music_credit = self.pick_music(v_id)
+
+        print(f"🎬 Bo'lak {start:.1f}-{start + dur:.1f}s | hook: {data['hook_uz']} | musiqa: {os.path.basename(music_path) if music_path else 'yo`q'}", flush=True)
+        stamped_path, cover_path = self.render_short(raw_path, v_id, info, start, dur, delogo, data["hook_uz"],
+                                                     narration_path, n_dur, music_path)
+
+        uz_title = data["uzbek_title"]
+        uz_caption = self.sanitize_text(data["uzbek_caption"])
+        yt_desc = self.sanitize_text(data.get("youtube_description") or uz_caption)
+        if music_credit:
+            yt_desc = f"{yt_desc}\n\n🎵 {music_credit}"
+            uz_caption = f"{uz_caption}\n\n🎵 Music: Kevin MacLeod (incompetech.com), CC BY 4.0"
+        tags = [self.strip_emojis(t)[:30] for t in (data.get("tags") or []) if self.strip_emojis(t)][:12]
+
         with sqlite3.connect(self.db_path, timeout=30.0) as conn:
-            c = conn.cursor()
-            c.execute("""
-                INSERT OR REPLACE INTO clean_football_posts 
-                (video_id, source_channel, raw_title, uzbek_title, caption, raw_video_path, stamped_video_path, cover_image_path, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ready')
-            """, (v_id, channel, raw_title, uz_title, uz_caption, raw_path, stamped_path, cover_path))
+            conn.execute("""
+                INSERT INTO clean_football_posts
+                (video_id, source_channel, raw_title, uzbek_title, caption, youtube_description, tags,
+                 raw_video_path, stamped_video_path, cover_image_path, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready')
+                ON CONFLICT(video_id) DO UPDATE SET
+                    uzbek_title = excluded.uzbek_title, caption = excluded.caption,
+                    youtube_description = excluded.youtube_description, tags = excluded.tags,
+                    stamped_video_path = excluded.stamped_video_path, cover_image_path = excluded.cover_image_path
+                WHERE clean_football_posts.status = 'ready'
+            """, (v_id, channel, raw_title, uz_title, uz_caption, yt_desc, json.dumps(tags, ensure_ascii=False),
+                  raw_path, stamped_path, cover_path))
             conn.commit()
 
-        print(f"✅ Video muvaffaqiyatli tayyorlandi: {uz_title}", flush=True)
+        print(f"✅ Tayyor: {uz_title} ({dur:.0f}s)", flush=True)
         return {
-            "video_id": v_id,
-            "uzbek_title": uz_title,
-            "english_title": en_title,
-            "uzbek_caption": uz_caption,
-            "youtube_description": yt_desc,
-            "video_path": stamped_path,
-            "cover_path": cover_path
+            "video_id": v_id, "uzbek_title": uz_title, "uzbek_caption": uz_caption,
+            "youtube_description": yt_desc, "tags": tags, "video_path": stamped_path, "cover_path": cover_path,
+            "narration": data["narration_uz"], "hook": data["hook_uz"],
         }
 
     def process_and_upload_single(self, video_info: dict) -> bool:
@@ -446,7 +495,7 @@ If no third-party watermark exists:
         try:
             from modules.youtube_uploader import YouTubeUploader
             yt = YouTubeUploader(config_path=self.config_path)
-            yt_id = yt.upload_short(video_path, uz_title, yt_desc)
+            yt_id = yt.upload_short(video_path, uz_title, yt_desc, tags=data.get("tags"))
             if yt_id:
                 print(f"✅ YouTube Shorts'ga yuklandi! ID: {yt_id}", flush=True)
         except Exception as e:
@@ -473,7 +522,11 @@ If no third-party watermark exists:
         for s in shorts:
             if uploaded >= max_count:
                 break
-            ok = self.process_and_upload_single(s)
+            try:
+                ok = self.process_and_upload_single(s)
+            except Exception as e:
+                print(f"⚠️ {s.get('video_id')} o'tkazib yuborildi: {e}", flush=True)
+                continue
             if ok:
                 uploaded += 1
                 if uploaded < max_count:

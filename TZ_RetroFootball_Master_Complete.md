@@ -54,38 +54,38 @@ Ushbu loyiha bir nechta yo'nalishdagi media kanallarni yuqori sifatli, muallifli
 
 ---
 
-## ⚽ 3. RETROFOOTBALL PIPELINE (Clean Football Standarti)
+## ⚽ 3. RETROFOOTBALL PIPELINE (V2: Qisqa, Ovozli, 9:16 Shorts)
 
-Futbol roliklarida tomoshabin e'tiborini chalg'itmaslik va professional brend yaratish maqsadida qat'iy standartlar:
+Boshqa kanal videosini 1:1 qayta yuklash YouTube'da "reused content" deb baholanadi va tavsiyaga chiqmaydi.
+Shuning uchun har bir video `modules/clean_football_pipeline.py` (V2) orqali qo'shilgan qiymatga ega original Shorts'ga aylantiriladi:
 
-* **🚫 Kadrda Nol Matn (Zero In-Video Text):**
-  - Videoning hech qaysi qismiga banner, tarjima yoki matnli subtitr qo'yilmaydi.
-  - Video faqat toza futbol o'yini, hissiyotlar va dinamikadan iborat bo'ladi.
-* **🛡️ Mualliflik Belgisi (Variant 5 "ReF"):**
-  - Ekranning yuqori o'ng burchagida mayin, shaffof 3D uslubdagi `ReF` (RetroFootball) belgisi joylashtiriladi.
-* **🧹 Begona Logolarni Tozalash (Delogo):**
-  - Video kadridagi "efooty", "adet ftbal" va boshqa kanal suv belgilari FFmpeg aqlli delogo filtri orqali yo'qotiladi.
-* **🎵 Ovoz va Dinamika:**
-  - O'yinning haqiqiy shovqini va sharhlovchi ovozi yuqori sifatda saqlanadi (`0.95x`), mayin bass musiqasi fon sifatida qo'shiladi.
+* **⏱ Qisqa bo'lak:** Gemini videoni ko'rib eng qiziqarli **25–45 soniyalik** lahzani tanlaydi (maksimum 58s).
+* **📐 Format:** 1080×1920 (9:16). Asosiy kadr xiralashtirilgan fon ustida, tepada hook zonasi.
+* **🪝 Hook yozuvi:** Kadr tepasida qisqa o'zbekcha hook (45 belgigacha, emojisiz). *Eski "Zero In-Video Text" qoidasi bekor qilindi —
+  birinchi soniyadagi hook Shorts'da tomoshabinni ushlab qolishning asosiy vositasi.* Kadr ichiga banner/subtitr qo'yilmaydi.
+* **🎙 O'zbekcha hikoya:** `uz-UZ-SardorNeural` (edge-tts) ovozida jonli sharh. O'yin sharhlovchisi ovozi hikoya paytida avtomatik pasayadi (sidechain).
+* **🎵 Musiqa:** Faqat `music/licensed/` (Kevin MacLeod, CC BY 4.0) — YouTube tavsifida muallif ko'rsatiladi.
+  Sintez qilingan `music/*.mp3` va mashhur tijoriy treklar ishlatilmaydi (Content ID xavfi).
+* **🔊 Ovoz balandligi:** -14 LUFS.
+* **🛡️ ReF belgisi** o'ng yuqorida; begona suv belgilari Gemini aniqlagan joylar bo'yicha delogo qilinadi.
+* **🏷 Metadata:** Jamoa/futbolchi nomlari ASL yozuvda ("Manchester United", "Yunayted" emas), har video uchun alohida teglar,
+  `defaultLanguage=uz`.
+* **✅ Faktcheker:** Sarlavhada yozilmagan hisob, gol muallifi, daqiqa, statistika hikoyadan olib tashlanadi.
+* **👀 Admin preview:** Navbatga qo'shilgan har video nashrdan oldin admin Telegram chatiga yuboriladi.
 
 ---
 
-## 🪐 4. @KOINOT_SARI KOSMIK TIZIMI STANDARTLARI
+## 🪐 4. @KOINOT_SARI KOSMIK TIZIMI STANDARTLARI (`modules/koinot_pipeline.py`)
 
-Koinot va fazo mavzusidagi videolarni ishlab chiqarish qoidalari:
-
-* **🎨 Rasmiy Logotip: "Fibonachchi Galaktikasi" (Golden Ratio Spiral)**:
-  - Olamning mukammal uyg'unlik qonuni bo'lgan oltin nisbat shaklida buralib turgan neon-binafsha va firuza rangli Somon Yo'li galaktikasi doiraviy nishon shaklida tayyorlangan (`koinot_fibonacci_badge.png`).
-* **📐 Yuqori Qismdagi Brending Paneli (Header Overlay):**
-  - Begona kanalning yuqori logosi va inglizcha sarlavhasi to'liq yopiladi.
-  - Chap tomonda: Doiraviy "Fibonachchi Galaktikasi" logotipi.
-  - Markazda: `Koinot Sari ✔` (oq bold) va `@koinot_sari` (firuza).
-  - Pastida: Gemini tomonidan o'zbek tiliga moslashtirilgan, tomoshabinni jalb qiluvchi aniq sarlavha/savol.
-* **🎬 Markaziy Fazo Kadrlari va Musiqa:**
-  - Markazdagi kosmik animatsiya, teleskop kadrlari va original fon musiqasiga zarracha tegilmaydi (100% original holatda saqlanadi).
-* **📝 Opisaniye (Tavsif) Tuzilishi:**
-  - Har bir video uchun bitta yagona, qiziqarli o'zbekcha opisaniye generatsiya qilinadi.
-  - Emojilar, ilmiy faktlar, savol va rasmiy xeshteglar (`#koinot #kosmos #astronomiya #fazo #ilm #koinotsari #uzbekistan`).
+* **🔭 Kadrdagi matn tarjimasi:** Gemini'ga video'ning o'zi yuboriladi, kadrdagi matn so'zma-so'z o'qiladi (OCR) va sodiq tarjima qilinadi.
+  YouTube sarlavhasidan "taxmin" qilish taqiqlanadi.
+* **✅ Ikki bosqichli tekshiruv:** Ikkinchi Gemini chaqiruvi sarlavhada qo'shilgan/uydirma da'vo yo'qligini tekshiradi; o'tmasa — nashr yo'q.
+* **📐 Yozuvlarni yopish:** Begona yozuvlar joyi Gemini box'lari + statik matn skaneri bilan aniqlanadi (qattiq koordinata yo'q).
+* **🎨 Brending:** "Fibonachchi Galaktikasi" logotipi (`assets/koinot/`), `Koinot Sari` va `@koinot_sari`. **Soxta verified belgisi qo'yilmaydi.**
+* **🚫 Emojilar kadrga chizilmaydi** (shriftda "□" bo'lib chiqadi); emojilar faqat tavsifda.
+* **🎬 Render:** 1080×1920 ga to'g'ri moslash (pad), -14 LUFS, faststart. 60 soniyadan uzun manbalar olinmaydi.
+* **🗓 Navbat:** Scheduler har 3 soatda navbatni (kamida 4 ta) to'ldiradi; post faqat `scheduled_for` vaqti kelganda chiqadi.
+* **📝 Tavsif:** Aniq ilmiy faktlar, savol, `👉 @koinot_sari` va xeshteglar.
 
 ---
 
@@ -93,8 +93,8 @@ Koinot va fazo mavzusidagi videolarni ishlab chiqarish qoidalari:
 
 Tarjimalar va matnlarni generatsiya qilishda quyidagi xavfsizlik kafolati joriy etilgan:
 
-* **Faqat Rasmiy Gemini 3.6 / 3.x Modellari**:
-  - `gemini-3.6-flash` orqali matnlar adabiy, jozibador va tushunarli o'zbek tilida tayyorlanadi.
+* **Gemini 3.x modellari** (`modules/gemini_client.py`, `google.genai`):
+  - `gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3.5-flash` ketma-ketligi, vaqtinchalik 503/429 xatolarida qayta urinish.
 * **Qat'iy To'xtash To'sig'i (Strict Fail-Safe)**:
   - Agar Gemini API tokeni tugasa, limitga uchrasa (429/503) yoki xatolik yuz bersa, **POST TASHLASH SHU ZAHOTI TO'XTATILADI**.
   - Tizimdan barcha Google Translate yoki xom matnli zaxiralar butunlay chiqarib tashlangan.
@@ -109,7 +109,9 @@ Loyiha quyidagi mustaqil modullardan tashkil topgan:
 | Modul Fayli | Vazifasi va Mas'uliyati |
 |---|---|
 | `modules/instagram_direct_uploader.py` | Ko'p akkauntli Instagram yuklovchisi (`account_key="koinot_instagram"`, `"retrofootball"`, `"history_instagram"`). |
-| `modules/clean_football_pipeline.py` | Retrofootball uchun toza, matnsiz, `ReF` markali videolarni tayyorlash. |
+| `modules/clean_football_pipeline.py` | Retrofootball V2: qisqa, 9:16, hook + o'zbekcha ovoz + litsenziyali musiqa. |
+| `modules/koinot_pipeline.py` | @koinot_sari: video OCR, sodiq tarjima, faktcheker, dinamik yopish, navbat. |
+| `modules/gemini_client.py` | Umumiy Gemini klienti (retry, Files API, Fail-Safe). |
 | `modules/scheduler.py` | 24/7 avtomatik rejalashtiruvchi (11:00 va 19:00 futbol, 07:00 va 19:00 koinot). |
 | `modules/channel_mirror.py` | Telegram kanallaridan sifatli postlarni ko'chirish va moslashtirish. |
 | `modules/youtube_uploader.py` | YouTube Data API orqali Shorts premyeralarini avtomatik yuklash. |

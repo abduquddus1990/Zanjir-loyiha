@@ -22,6 +22,7 @@ from modules.channel_mirror import ChannelMirror
 from modules.daily_photo_poster import DailyPhotoPoster
 from modules.retro_footbally_pipeline import RetroFootballyPipeline
 from modules.clean_football_pipeline import CleanFootballPipeline
+from modules.koinot_pipeline import KoinotPipeline
 
 if sys.stdout.encoding != 'utf-8':
     try:
@@ -79,6 +80,9 @@ class DailyScheduler:
         self.koinot_schedule = self.config.get("koinot_schedule", ["07:00", "19:00"])
         self.koinot_db_path = os.path.join(self.base_dir, "data", "koinot_queue.db")
         self.koinot_uploader = InstagramDirectUploader(config_path=self.config_path, account_key="koinot_instagram")
+        self.koinot_pipeline = KoinotPipeline(base_dir=self.base_dir)
+        self.queue_check_interval = 3 * 3600
+        self.last_queue_check = 0.0
         for k_slot in self.koinot_schedule:
             if now_time >= k_slot:
                 self.executed_slots_today.add(f"{self.current_day_str}_koinot_{k_slot}")
@@ -94,33 +98,116 @@ class DailyScheduler:
         try:
             with sqlite3.connect(self.clean_pipeline.db_path, timeout=30.0) as conn:
                 c = conn.cursor()
-                c.execute("SELECT COUNT(*) FROM clean_football_posts WHERE status = 'ready'")
+                c.execute("SELECT COUNT(*) FROM clean_football_posts WHERE status IN ('ready', 'in_rotation')")
                 available = c.fetchone()[0]
                 
             if available < min_queue_size:
                 print(f"\n⚡ [ReF Avto-Navbat] Toza videolar navbatida kam qoldi ({available} ta). Yangi {refill_count} ta video tayyorlanmoqda...", flush=True)
-                shorts = self.clean_pipeline.fetch_latest_shorts(limit_per_channel=refill_count)
+                shorts = self.clean_pipeline.fetch_latest_shorts(limit_per_channel=15)
                 added = 0
                 for s in shorts:
                     if added >= refill_count:
                         break
                     try:
-                        self.clean_pipeline.prepare_single_video(s)
+                        prepared = self.clean_pipeline.prepare_single_video(s)
                         added += 1
+                        self._send_admin_preview(
+                            prepared["video_path"],
+                            f"⚽ Navbatga qo'shildi (ReF)\n\n📌 {prepared['uzbek_title']}\n🪝 {prepared['hook']}\n\n🎙 {prepared['narration']}",
+                            prepared["cover_path"])
                     except Exception as e:
                         print(f"⚠️ Video tayyorlash xatoligi: {e}", flush=True)
+                        if "Gemini javob bermadi" in str(e):
+                            break
         except Exception as e:
             print(f"⚠️ ensure_clean_video_queue xatoligi: {e}", flush=True)
 
+    def _send_admin_preview(self, video_path: str, caption: str, thumb_path: str = "") -> None:
+        """Tayyorlangan videoni nashrdan oldin admin chatiga ko'rib chiqish uchun yuboradi (xato bo'lsa jarayon to'xtamaydi)."""
+        try:
+            self.telegram.send_video(video_path, caption=caption[:1000], thumb_path=thumb_path)
+        except Exception as e:
+            print(f"⚠️ Admin preview yuborilmadi: {e}", flush=True)
+
+    def ensure_koinot_queue(self):
+        try:
+            added = self.koinot_pipeline.ensure_queue(min_queued=4, max_new=2)
+            if added:
+                with sqlite3.connect(self.koinot_db_path, timeout=30.0) as conn:
+                    rows = conn.execute(
+                        "SELECT video_path, video_title, scheduled_for FROM koinot_posts WHERE status = 'queued' ORDER BY scheduled_for DESC LIMIT ?",
+                        (added,)).fetchall()
+                for path, title, slot in rows:
+                    self._send_admin_preview(path, f"🪐 Koinot Sari navbatiga qo'shildi\n\n📌 {title}\n🗓 {slot}")
+        except Exception as e:
+            print(f"⚠️ Koinot navbatini to'ldirish xatoligi: {e}", flush=True)
+
+    def _publish_youtube_and_telegram(self, conn, video: dict) -> None:
+        """Video'ni YouTube va Telegram'ga joylaydi. Har bir platforma faqat HAQIQIY muvaffaqiyatda belgilanadi
+        va avval joylangan platformaga qayta yuklanmaydi (YouTube dublikatlaridan himoya)."""
+        c = conn.cursor()
+        if not video.get('yt_posted_at'):
+            yt_id = self.youtube_uploader.upload_short(
+                video['stamped_video_path'], video['uzbek_title'],
+                video.get('youtube_description') or video['caption'], tags=video.get('tags'))
+            if yt_id:
+                c.execute("UPDATE clean_football_posts SET yt_posted_at = CURRENT_TIMESTAMP WHERE video_id = ?", (video['video_id'],))
+                conn.commit()
+                print(f"✅ YouTube: {video['uzbek_title']} (https://youtube.com/shorts/{yt_id})", flush=True)
+            else:
+                print(f"⚠️ YouTube yuklash muvaffaqiyatsiz: {video['video_id']} (keyingi seansda qayta uriniladi)", flush=True)
+        if not video.get('tg_posted_at'):
+            tg_ok, _ = self.multi_publisher.post_to_telegram_channel(
+                video['stamped_video_path'], video['uzbek_title'], thumb_path=video['cover_image_path'])
+            if tg_ok:
+                c.execute("UPDATE clean_football_posts SET tg_posted_at = CURRENT_TIMESTAMP WHERE video_id = ?", (video['video_id'],))
+                conn.commit()
+                print("✅ Telegram kanalga joylandi", flush=True)
+            else:
+                print(f"⚠️ Telegram joylash muvaffaqiyatsiz: {video['video_id']}", flush=True)
+        self._refresh_rotation_status(conn, video['video_id'])
+
+    def _publish_instagram(self, conn, video: dict) -> None:
+        c = conn.cursor()
+        if not video.get('ig_posted_at'):
+            ig_id = self.instagram_uploader.upload_reel(video['stamped_video_path'], video['caption'], thumb_path=video['cover_image_path'])
+            if ig_id:
+                c.execute("UPDATE clean_football_posts SET ig_posted_at = CURRENT_TIMESTAMP WHERE video_id = ?", (video['video_id'],))
+                conn.commit()
+                print(f"✅ Instagram Reels: {video['uzbek_title']}", flush=True)
+            else:
+                print(f"⚠️ Instagram yuklash muvaffaqiyatsiz: {video['video_id']}", flush=True)
+        self._refresh_rotation_status(conn, video['video_id'])
+
+    def _refresh_rotation_status(self, conn, video_id: str) -> None:
+        c = conn.cursor()
+        c.execute("""
+            UPDATE clean_football_posts SET status = CASE
+                WHEN yt_posted_at IS NOT NULL AND tg_posted_at IS NOT NULL AND ig_posted_at IS NOT NULL THEN 'completed'
+                WHEN yt_posted_at IS NOT NULL OR tg_posted_at IS NOT NULL OR ig_posted_at IS NOT NULL THEN 'in_rotation'
+                ELSE status END
+            WHERE video_id = ?
+        """, (video_id,))
+        conn.commit()
+
+    def _pick_video(self, conn, missing_column: str, exclude_id: str = None) -> dict | None:
+        """Avval rotatsiyadagi (shu platformaga hali chiqmagan) videoni, bo'lmasa yangi 'ready' videoni tanlaydi."""
+        c = conn.cursor()
+        for status in ("in_rotation", "ready"):
+            c.execute(f"""
+                SELECT * FROM clean_football_posts
+                WHERE status = ? AND {missing_column} IS NULL AND video_id != ?
+                ORDER BY created_at ASC LIMIT 1
+            """, (status, exclude_id or ""))
+            row = c.fetchone()
+            if row:
+                return dict(row)
+        return None
+
     def publish_dual_session_rotation(self, slot_name: str):
         """
-        11:00 va 19:00 da 2 ta videoni 3 ta platformada o'zaro almashtirib e'lon qilish:
-        - 1-seans (11:00):
-          * Telegram & YouTube: Video A
-          * Instagram Reels: Video B
-        - 2-seans (19:00):
-          * Telegram & YouTube: Video B
-          * Instagram Reels: Video A
+        Har seansda: YouTube & TG -> bitta video, Instagram Reels -> boshqa video.
+        Rotatsiyadagi videolar ustuvor: 11:00 da IG'ga chiqqan video 19:00 da YouTube/TG'ga chiqadi va aksincha.
         """
         print(f"\n=======================================================", flush=True)
         print(f"🚀 [{slot_name} Seansi] ReF Videolari 3 Ta Tarmoqda Rotatsiya Qilinmoqda...", flush=True)
@@ -130,76 +217,28 @@ class DailyScheduler:
 
         with sqlite3.connect(self.clean_pipeline.db_path, timeout=30.0) as conn:
             conn.row_factory = sqlite3.Row
-            c = conn.cursor()
-            
-            # Agar 11:00 bo'lsa: 2 ta yangi 'ready' videoni olamiz (Video A va Video B)
-            if slot_name == "11:00" or slot_name.startswith("11:"):
-                c.execute("SELECT * FROM clean_football_posts WHERE status = 'ready' ORDER BY created_at ASC LIMIT 2")
-                rows = c.fetchall()
-                if len(rows) < 2:
-                    print("⚠️ Rotatsiya uchun yetarli video topilmadi (kamida 2 ta kerak)!", flush=True)
-                    return
-                video_a = dict(rows[0])
-                video_b = dict(rows[1])
-                
-                # 11:00 da: YouTube & TG ga Video A, Instagramga Video B
-                print(f"📺 [11:00 Seansi - YouTube & TG] Video A: {video_a['uzbek_title']}", flush=True)
+            yt_video = self._pick_video(conn, "yt_posted_at")
+            ig_video = self._pick_video(conn, "ig_posted_at", exclude_id=yt_video["video_id"] if yt_video else None)
+
+            if not yt_video and not ig_video:
+                print("⚠️ Seans uchun tayyor video topilmadi!", flush=True)
+                return
+
+            if yt_video:
+                print(f"📺 [{slot_name} - YouTube & TG] {yt_video['uzbek_title']}", flush=True)
                 try:
-                    self.youtube_uploader.upload_short(video_a['stamped_video_path'], video_a['uzbek_title'], video_a['caption'])
-                    self.multi_publisher.post_to_telegram_channel(video_a['stamped_video_path'], video_a['caption'], thumb_path=video_a['cover_image_path'])
-                    c.execute("UPDATE clean_football_posts SET tg_posted_at = CURRENT_TIMESTAMP, yt_posted_at = CURRENT_TIMESTAMP, status = 'in_rotation' WHERE video_id = ?", (video_a['video_id'],))
-                    conn.commit()
-                    print("✅ Video A YouTube va Telegramga muvaffaqiyatli joylandi!", flush=True)
+                    self._publish_youtube_and_telegram(conn, yt_video)
                 except Exception as e:
-                    print(f"⚠️ Video A yuklash xatoligi: {e}", flush=True)
+                    print(f"⚠️ YouTube/TG xatoligi: {e}", flush=True)
 
-                print(f"📸 [11:00 Seansi - Instagram Reels] Video B: {video_b['uzbek_title']}", flush=True)
+            if ig_video:
+                print(f"📸 [{slot_name} - Instagram Reels] {ig_video['uzbek_title']}", flush=True)
                 try:
-                    self.instagram_uploader.upload_reel(video_b['stamped_video_path'], video_b['caption'], thumb_path=video_b['cover_image_path'])
-                    c.execute("UPDATE clean_football_posts SET ig_posted_at = CURRENT_TIMESTAMP, status = 'in_rotation' WHERE video_id = ?", (video_b['video_id'],))
-                    conn.commit()
-                    print("✅ Video B Instagram Reels'ga muvaffaqiyatli joylandi!", flush=True)
+                    self._publish_instagram(conn, ig_video)
                 except Exception as e:
-                    print(f"⚠️ Video B Instagram yuklash xatoligi: {e}", flush=True)
+                    print(f"⚠️ Instagram xatoligi: {e}", flush=True)
 
-            else: # 19:00 seansi
-                # 19:00 da: 11:00 da 'in_rotation' bo'lgan Video A va Video B ni o'rinlarini almashtirib joylaymiz
-                c.execute("SELECT * FROM clean_football_posts WHERE status = 'in_rotation' ORDER BY created_at ASC LIMIT 2")
-                rows = c.fetchall()
-                if len(rows) >= 2:
-                    vid1 = dict(rows[0])
-                    vid2 = dict(rows[1])
-                    video_b = vid1 if not vid1['tg_posted_at'] else vid2
-                    video_a = vid1 if not vid1['ig_posted_at'] else vid2
-                else:
-                    c.execute("SELECT * FROM clean_football_posts WHERE status = 'ready' ORDER BY created_at ASC LIMIT 2")
-                    rows = c.fetchall()
-                    if len(rows) < 2:
-                        print("⚠️ 19:00 seansi uchun video yetarli emas!", flush=True)
-                        return
-                    video_b = dict(rows[0])
-                    video_a = dict(rows[1])
-
-                print(f"📺 [19:00 Seansi - YouTube & TG] Video B: {video_b['uzbek_title']}", flush=True)
-                try:
-                    self.youtube_uploader.upload_short(video_b['stamped_video_path'], video_b['uzbek_title'], video_b['caption'])
-                    self.multi_publisher.post_to_telegram_channel(video_b['stamped_video_path'], video_b['caption'], thumb_path=video_b['cover_image_path'])
-                    c.execute("UPDATE clean_football_posts SET tg_posted_at = CURRENT_TIMESTAMP, yt_posted_at = CURRENT_TIMESTAMP, status = 'completed' WHERE video_id = ?", (video_b['video_id'],))
-                    conn.commit()
-                    print("✅ Video B YouTube va Telegramga muvaffaqiyatli joylandi!", flush=True)
-                except Exception as e:
-                    print(f"⚠️ Video B yuklash xatoligi: {e}", flush=True)
-
-                print(f"📸 [19:00 Seansi - Instagram Reels] Video A: {video_a['uzbek_title']}", flush=True)
-                try:
-                    self.instagram_uploader.upload_reel(video_a['stamped_video_path'], video_a['caption'], thumb_path=video_a['cover_image_path'])
-                    c.execute("UPDATE clean_football_posts SET ig_posted_at = CURRENT_TIMESTAMP, status = 'completed' WHERE video_id = ?", (video_a['video_id'],))
-                    conn.commit()
-                    print("✅ Video A Instagram Reels'ga muvaffaqiyatli joylandi!", flush=True)
-                except Exception as e:
-                    print(f"⚠️ Video A Instagram yuklash xatoligi: {e}", flush=True)
-
-        print(f"🎉 [{slot_name}] Dual-Seans Rotatsiyasi Muvaffaqiyatli Yakunlandi!\n", flush=True)
+        print(f"🎉 [{slot_name}] Dual-Seans Rotatsiyasi Yakunlandi!\n", flush=True)
 
     def publish_koinot_sari_post(self, slot_name: str):
         """Koinot Sari uchun navbatdagi kosmik videoni Instagram Reels'ga joylaydi"""
@@ -212,10 +251,11 @@ class DailyScheduler:
             conn.row_factory = sqlite3.Row
             c = conn.cursor()
             c.execute("""
-                SELECT * FROM koinot_posts 
-                WHERE status = 'queued' 
-                ORDER BY id ASC LIMIT 1
-            """)
+                SELECT * FROM koinot_posts
+                WHERE status = 'queued'
+                  AND (scheduled_for IS NULL OR scheduled_for <= ?)
+                ORDER BY scheduled_for ASC, id ASC LIMIT 1
+            """, (datetime.now().strftime("%Y-%m-%d %H:%M:%S"),))
             row = c.fetchone()
             if not row:
                 print("ℹ️ @koinot_sari uchun navbatda yangi video yo'q.", flush=True)
@@ -246,19 +286,26 @@ class DailyScheduler:
             except Exception as e:
                 print(f"⚠️ @koinot_sari yuklashda xatolik: {e}", flush=True)
 
+    def _acquire_single_instance_lock(self):
+        """Ikkinchi scheduler nusxasi ishga tushsa, bir slotda 2 marta post chiqmasligi uchun darhol to'xtaydi."""
+        import socket
+        self._instance_lock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            self._instance_lock.bind(("127.0.0.1", 47651))
+        except OSError:
+            print("⛔ Scheduler allaqachon ishlab turibdi (port 47651 band). Ikkinchi nusxa to'xtatildi.", flush=True)
+            sys.exit(1)
+
     def run_scheduler_loop(self):
         """24/7 orqa fonda barcha kanallar seanslarini boshqaruvchi sikl"""
+        self._acquire_single_instance_lock()
         print("=" * 70, flush=True)
         print("⏰ 24/7 DUAL-SEANS ROTATSION SCHEDULER ISHGA TUSHDI", flush=True)
         print(f"📌 Asosiy Video Seanslari (Kuniga 2 ta): {', '.join(self.video_schedule)} (11:00 va 19:00)", flush=True)
         print(f"🎨 Mualliflik Logotipi: Variant 5 'ReF' (Top-Right Floating 3D Wordmark)", flush=True)
-        print(f"📺 11:00 Seansi: TG & YT -> Video A | Instagram Reels -> Video B", flush=True)
-        print(f"📸 19:00 Seansi: TG & YT -> Video B | Instagram Reels -> Video A", flush=True)
+        print(f"🔁 Har seans: TG & YT -> bitta video | Instagram Reels -> boshqa video (rotatsiya)", flush=True)
         print(f"🔄 Telegram Mirror: 24/7 Muntazam rejim (Oraliq: {self.mirror_interval_minutes} daqiqa)", flush=True)
-        print(f"🎬 Instagram @retro_footbally Monitor: Har 2 soatda", flush=True)
         print("=" * 70, flush=True)
-
-        self.ensure_clean_video_queue(min_queue_size=2, refill_count=4)
 
         while True:
             now = datetime.now()
@@ -283,7 +330,7 @@ class DailyScheduler:
             if time_str >= self.photo_schedule_time and photo_slot_key not in self.executed_slots_today:
                 self.executed_slots_today.add(photo_slot_key)
                 try:
-                    self.photo_poster.post_daily_photo(custom_caption="Inflatsiya? 🧐")
+                    self.photo_poster.post_daily_photo()
                 except Exception as e:
                     print(f"⚠️ Daily Photo xatoligi: {e}", flush=True)
 
@@ -296,6 +343,12 @@ class DailyScheduler:
                         print(f"✅ [Telegram Mirror] {count} ta yangi post kanalga joylandi.", flush=True)
                 except Exception as e:
                     print(f"⚠️ Telegram Mirror xatoligi: {e}", flush=True)
+
+            # 3.5 Navbatlarni oldindan to'ldirish (har 3 soatda, seans vaqtida emas - Gemini sekin bo'lsa ham post kechikmaydi)
+            if time.time() - self.last_queue_check >= self.queue_check_interval:
+                self.last_queue_check = time.time()
+                self.ensure_clean_video_queue(min_queue_size=3, refill_count=2)
+                self.ensure_koinot_queue()
 
             # 4. Koinot Sari seanslari (Har kuni 07:00 va 19:00)
             for k_slot in self.koinot_schedule:

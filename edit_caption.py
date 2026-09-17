@@ -1,6 +1,6 @@
 import requests
 
-bot_token = "8831183905:AAEXRUHo1qDkelq702cfPV95WJtfakXBSdE"
+bot_token = __import__("json").load(open(__import__("os").path.join(__import__("os").path.dirname(__import__("os").path.abspath(__file__)), "config.json"), encoding="utf-8"))["telegram_bot_token"]
 channel = "@retrofootball_official"
 
 new_caption = (

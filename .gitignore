@@ -23,3 +23,14 @@ cookies.txt
 *.png
 !assets/**/*.png
 !assets/**/*.jpg
+
+# Sessiyalar, tokenlar va brauzer holatlari (hech qachon gitga tushmasin)
+*_session.json
+*_storage.json
+*.pickle
+cookies*.txt
+.env*
+
+# Litsenziyali musiqa fayllari (credits.json gitda qoladi)
+music/licensed/*.mp3
+logs/

@@ -63,21 +63,26 @@ class YouTubeUploader:
 
         from googleapiclient.http import MediaFileUpload
 
-        if not tags:
-            tags = ["shorts", "football", "retrofootball", "ronaldo", "viral", "soccer", "goals"]
+        if isinstance(tags, str):
+            try:
+                tags = json.loads(tags)
+            except Exception:
+                tags = []
+        # Har video uchun Gemini teglari; umumiy "ronaldo/viral" kabi mos kelmaydigan teglar qo'yilmaydi
+        tags = list(dict.fromkeys((tags or []) + ["futbol", "football", "retrofootball"]))[:15]
 
         import html
         clean_title = html.unescape(title).replace("#shorts", "").strip()[:90]
         if "#shorts" not in clean_title.lower():
             clean_title += " #shorts"
 
+        tg_channel = self.config.get("telegram_channel", "@retrofootball_official").lstrip("@")
         channel_links = (
-            f"\n\nBizni kuzatib boring / Follow us:\n"
-            f"📺 YouTube: https://youtube.com/@retrofootball_official\n"
-            f"📸 Instagram: https://instagram.com/retrofootball_official\n"
-            f"✈️ Telegram: https://t.me/retrofootball_official\n"
-            f"📘 Facebook: https://facebook.com/retrofootball\n\n"
-            f"#shorts #reels #football #retrofootball #epl #ucl #soccer #goals #legendary"
+            f"\n\nBizni kuzatib boring:\n"
+            f"📸 Instagram: {self.config.get('instagram_account', 'https://instagram.com/retrofootball_official')}\n"
+            f"✈️ Telegram: https://t.me/{tg_channel}\n"
+            f"📘 Facebook: {self.config.get('facebook_page', 'https://facebook.com/retrofootballofficial')}\n\n"
+            f"#shorts #futbol #football #retrofootball"
         )
 
         if description and len(description.strip()) > 5:
@@ -96,7 +101,9 @@ class YouTubeUploader:
                 "title": clean_title,
                 "description": full_desc,
                 "tags": tags,
-                "categoryId": "17"  # 17 = Sports
+                "categoryId": "17",  # 17 = Sports
+                "defaultLanguage": "uz",
+                "defaultAudioLanguage": "uz"
             },
             "status": {
                 "privacyStatus": "public",

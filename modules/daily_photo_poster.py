@@ -62,7 +62,7 @@ class DailyPhotoPoster:
                 return os.path.join(self.photos_dir, f)
         return None
 
-    def post_daily_photo(self, custom_caption: str = "Inflatsiya? 🧐") -> bool:
+    def post_daily_photo(self, custom_caption: str = "📸 Futbol tarixidan bir lavha.\n\nSuratdagi futbolchilardan kimni taniysiz? Izohlarda yozing 👇") -> bool:
         photo_path = self.get_next_unposted_photo()
         if not photo_path or not os.path.exists(photo_path):
             print("ℹ️ [Daily Photo] Barcha retro rasmlar e'lon qilib bo'lingan yoki rasm topilmadi.", flush=True)
