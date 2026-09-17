@@ -113,7 +113,10 @@ class DailyScheduler:
                         added += 1
                         self._send_admin_preview(
                             prepared["video_path"],
-                            f"⚽ Navbatga qo'shildi (ReF)\n\n📌 {prepared['uzbek_title']}\n🪝 {prepared['hook']}\n\n🎙 {prepared['narration']}",
+                            "⚽ Navbatga qo'shildi (ReF)\n\n"
+                            f"📌 EN: {prepared['english_title']}\n📌 UZ: {prepared['uzbek_title']}\n"
+                            f"⏱ {prepared['duration']:.0f}s\n\n🎙 Sharh:\n"
+                            + "\n".join(f"{n['start']}s — {n['text']}" for n in prepared["narration"]),
                             prepared["cover_path"])
                     except Exception as e:
                         print(f"⚠️ Video tayyorlash xatoligi: {e}", flush=True)
@@ -147,18 +150,22 @@ class DailyScheduler:
         va avval joylangan platformaga qayta yuklanmaydi (YouTube dublikatlaridan himoya)."""
         c = conn.cursor()
         if not video.get('yt_posted_at'):
+            # YouTube: to'liq inglizcha (sarlavha, tavsif, teglar) + inglizcha AI sharhi qo'shilgan versiya
             yt_id = self.youtube_uploader.upload_short(
-                video['stamped_video_path'], video['uzbek_title'],
+                video['stamped_video_path'], video.get('english_title') or video['uzbek_title'],
                 video.get('youtube_description') or video['caption'], tags=video.get('tags'))
             if yt_id:
                 c.execute("UPDATE clean_football_posts SET yt_posted_at = CURRENT_TIMESTAMP WHERE video_id = ?", (video['video_id'],))
                 conn.commit()
-                print(f"✅ YouTube: {video['uzbek_title']} (https://youtube.com/shorts/{yt_id})", flush=True)
+                print(f"✅ YouTube: {video.get('english_title')} (https://youtube.com/shorts/{yt_id})", flush=True)
             else:
                 print(f"⚠️ YouTube yuklash muvaffaqiyatsiz: {video['video_id']} (keyingi seansda qayta uriniladi)", flush=True)
         if not video.get('tg_posted_at'):
+            # Telegram kanaliga manba videosi HECH QANDAY o'zgarishsiz (asl ovoz, asl uzunlik) joylanadi
+            tg_source = video.get('raw_video_path') if video.get('raw_video_path') and os.path.exists(video['raw_video_path']) \
+                else video['stamped_video_path']
             tg_ok, _ = self.multi_publisher.post_to_telegram_channel(
-                video['stamped_video_path'], video['uzbek_title'], thumb_path=video['cover_image_path'])
+                tg_source, video['uzbek_title'], thumb_path=video['cover_image_path'])
             if tg_ok:
                 c.execute("UPDATE clean_football_posts SET tg_posted_at = CURRENT_TIMESTAMP WHERE video_id = ?", (video['video_id'],))
                 conn.commit()

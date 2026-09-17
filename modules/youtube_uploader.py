@@ -69,20 +69,21 @@ class YouTubeUploader:
             except Exception:
                 tags = []
         # Har video uchun Gemini teglari; umumiy "ronaldo/viral" kabi mos kelmaydigan teglar qo'yilmaydi
-        tags = list(dict.fromkeys((tags or []) + ["futbol", "football", "retrofootball"]))[:15]
+        tags = list(dict.fromkeys((tags or []) + ["football", "soccer", "retrofootball"]))[:15]
 
         import html
         clean_title = html.unescape(title).replace("#shorts", "").strip()[:90]
         if "#shorts" not in clean_title.lower():
             clean_title += " #shorts"
 
+        # Kanal to'liq INGLIZ tilida yuritiladi (AQSH/Yevropa auditoriyasi uchun)
         tg_channel = self.config.get("telegram_channel", "@retrofootball_official").lstrip("@")
         channel_links = (
-            f"\n\nBizni kuzatib boring:\n"
+            f"\n\nFollow us:\n"
             f"📸 Instagram: {self.config.get('instagram_account', 'https://instagram.com/retrofootball_official')}\n"
             f"✈️ Telegram: https://t.me/{tg_channel}\n"
             f"📘 Facebook: {self.config.get('facebook_page', 'https://facebook.com/retrofootballofficial')}\n\n"
-            f"#shorts #futbol #football #retrofootball"
+            f"#shorts #football #soccer #retrofootball"
         )
 
         if description and len(description.strip()) > 5:
@@ -91,7 +92,6 @@ class YouTubeUploader:
         else:
             full_desc = (
                 f"{clean_title}\n\n"
-                f"🔥 Futbol tarixidagi eng mashhur va afsonaviy lahzalarni qayta his eting!\n"
                 f"🔥 Relive the greatest and most iconic moments in football history!"
                 f"{channel_links}"
             )
@@ -102,8 +102,8 @@ class YouTubeUploader:
                 "description": full_desc,
                 "tags": tags,
                 "categoryId": "17",  # 17 = Sports
-                "defaultLanguage": "uz",
-                "defaultAudioLanguage": "uz"
+                "defaultLanguage": "en",
+                "defaultAudioLanguage": "en"
             },
             "status": {
                 "privacyStatus": "public",
