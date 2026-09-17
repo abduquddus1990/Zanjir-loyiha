@@ -28,6 +28,31 @@ class TelegramSender:
             pass
         return self.chat_id
 
+    def fit_bot_limit(self, video_path: str, max_mb: int = 45) -> str:
+        """Bot API 50MB dan katta faylni yubora olmaydi - uzun videolarni ko'rik uchun siqadi."""
+        import json
+        import subprocess
+
+        try:
+            size_mb = os.path.getsize(video_path) / (1024 * 1024)
+            if size_mb <= max_mb:
+                return video_path
+            out = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                           "-of", "json", video_path], text=True)
+            duration = float(json.loads(out)["format"]["duration"])
+            target_kbps = max(900, int((max_mb * 8 * 1024) / duration) - 160)
+            small = video_path.replace(".mp4", "_tg.mp4")
+            print(f"🗜 [Telegram] {size_mb:.0f}MB video {target_kbps}k bitrate bilan siqilmoqda...", flush=True)
+            subprocess.run(["ffmpeg", "-y", "-i", video_path, "-c:v", "libx264", "-preset", "faster",
+                            "-b:v", f"{target_kbps}k", "-maxrate", f"{int(target_kbps * 1.3)}k",
+                            "-bufsize", f"{target_kbps * 2}k", "-c:a", "aac", "-b:a", "128k", small],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+            if os.path.exists(small) and os.path.getsize(small) < os.path.getsize(video_path):
+                return small
+        except Exception as e:
+            print(f"⚠️ Siqish xatoligi: {e}", flush=True)
+        return video_path
+
     def send_video(self, video_path: str, caption: str = "", thumb_path: str = "") -> bool:
         """Tayyor Shorts videosini oblozkasi bilan Telegramga yuboradi"""
         if not self.chat_id:
@@ -37,9 +62,11 @@ class TelegramSender:
             print("⚠️ Telegram Chat ID topilmadi!")
             return False
 
+        video_path = self.fit_bot_limit(video_path)
+
         print(f"🚀 [Telegram] Video va Oblozka yuborilmoqda (Chat ID: {self.chat_id})...")
         url = f"{self.api_url}/sendVideo"
-        
+
         try:
             files = {'video': open(video_path, 'rb')}
             if thumb_path and os.path.exists(thumb_path):

@@ -77,6 +77,8 @@ class CleanFootballPipeline:
                 c.execute("ALTER TABLE clean_football_posts ADD COLUMN tags TEXT")
             if "english_title" not in cols:
                 c.execute("ALTER TABLE clean_football_posts ADD COLUMN english_title TEXT")
+            if "narration" not in cols:
+                c.execute("ALTER TABLE clean_football_posts ADD COLUMN narration TEXT")
             conn.commit()
 
     def is_processed(self, video_id: str) -> bool:
@@ -394,7 +396,8 @@ Return JSON: {{"ok": bool, "issues": ["..."], "english_title": "...", "narration
         af += f"{mix}amix=inputs={n_mix}:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,atrim=0:{dur:.2f}[aout]"
 
         cmd = ["ffmpeg", "-y", *inputs, "-filter_complex", f"{vf};{af}", "-map", "[v]", "-map", "[aout]",
-               "-t", f"{dur:.2f}", "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-profile:v", "high",
+               "-t", f"{dur:.2f}", "-c:v", "libx264", "-preset", "medium", "-crf", "21", "-profile:v", "high",
+               "-maxrate", "6000k", "-bufsize", "12000k",
                "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", out_video]
         res = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                              text=True, encoding="utf-8", errors="replace")
@@ -470,16 +473,17 @@ Return JSON: {{"ok": bool, "issues": ["..."], "english_title": "...", "narration
             conn.execute("""
                 INSERT INTO clean_football_posts
                 (video_id, source_channel, raw_title, english_title, uzbek_title, caption, youtube_description, tags,
-                 raw_video_path, stamped_video_path, cover_image_path, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready')
+                 narration, raw_video_path, stamped_video_path, cover_image_path, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready')
                 ON CONFLICT(video_id) DO UPDATE SET
                     english_title = excluded.english_title, uzbek_title = excluded.uzbek_title,
                     caption = excluded.caption, youtube_description = excluded.youtube_description,
-                    tags = excluded.tags, raw_video_path = excluded.raw_video_path,
+                    tags = excluded.tags, narration = excluded.narration, raw_video_path = excluded.raw_video_path,
                     stamped_video_path = excluded.stamped_video_path, cover_image_path = excluded.cover_image_path
-                WHERE clean_football_posts.status = 'ready'
+                WHERE clean_football_posts.status IN ('ready', 'review', 'hold')
             """, (v_id, channel, raw_title, en_title, uz_title, uz_caption, en_desc,
-                  json.dumps(tags, ensure_ascii=False), raw_path, stamped_path, cover_path))
+                  json.dumps(tags, ensure_ascii=False), json.dumps(placed, ensure_ascii=False),
+                  raw_path, stamped_path, cover_path))
             conn.commit()
 
         print(f"✅ Tayyor: {en_title} ({info['duration']:.0f}s)", flush=True)
