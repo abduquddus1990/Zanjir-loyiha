@@ -18,10 +18,10 @@ if sys.stdout.encoding != 'utf-8':
     except Exception:
         pass
 
-# Add FFmpeg to PATH
-ffmpeg_bin = r"C:\Users\Surface\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-9.0-full_build\bin"
-if os.path.exists(ffmpeg_bin) and ffmpeg_bin not in os.environ.get("PATH", ""):
-    os.environ["PATH"] = ffmpeg_bin + os.pathsep + os.environ.get("PATH", "")
+# FFmpeg va shriftlar (Windows noutbuk va Linux VPS uchun)
+from modules.platform_paths import ensure_ffmpeg, font_bold
+
+ensure_ffmpeg()
 
 class CleanFootballPipeline:
     def __init__(self, base_dir=None):
@@ -39,7 +39,7 @@ class CleanFootballPipeline:
         self.config = self._load_config()
         self.font_righteous = os.path.join(self.assets_dir, "Righteous.ttf")
         if not os.path.exists(self.font_righteous):
-            self.font_righteous = r"C:\Windows\Fonts\seguisb.ttf"
+            self.font_righteous = font_bold()
             
         self._init_db()
 

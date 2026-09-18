@@ -1,0 +1,19 @@
+[Unit]
+Description=Zanjir-loyiha 24/7 multi-channel scheduler
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/Zanjir-loyiha
+Environment=PYTHONIOENCODING=utf-8
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/ubuntu/Zanjir-loyiha/venv/bin/python -u main.py --scheduler
+Restart=always
+RestartSec=30
+StandardOutput=append:/home/ubuntu/Zanjir-loyiha/logs/scheduler.log
+StandardError=append:/home/ubuntu/Zanjir-loyiha/logs/scheduler.log
+
+[Install]
+WantedBy=multi-user.target

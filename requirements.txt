@@ -1,10 +1,13 @@
 google-auth-oauthlib
 google-auth-httplib2
 google-api-python-client
+google-genai
 instagrapi
 requests
+beautifulsoup4
 yt-dlp
+edge-tts
 Pillow
-scipy
+opencv-python-headless
 numpy
-playwright
+scipy

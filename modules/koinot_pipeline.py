@@ -42,9 +42,9 @@ if sys.stdout.encoding != 'utf-8':
     except Exception:
         pass
 
-ffmpeg_bin = r"C:\Users\Surface\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-9.0-full_build\bin"
-if os.path.exists(ffmpeg_bin) and ffmpeg_bin not in os.environ.get("PATH", ""):
-    os.environ["PATH"] = ffmpeg_bin + os.pathsep + os.environ.get("PATH", "")
+from modules.platform_paths import ensure_ffmpeg, font_bold, font_regular
+
+ensure_ffmpeg()
 
 CANVAS_W, CANVAS_H = 1080, 1920
 EMOJI_RE = re.compile(
@@ -66,10 +66,8 @@ class KoinotPipeline:
         self.output_dir = os.path.join(self.base_dir, "output", "koinot")
         self.badge_path = os.path.join(self.base_dir, "assets", "koinot", "koinot_fibonacci_badge.png")
         self.models = self.config.get("gemini_models")
-        self.font_bold = self._first_existing([r"C:\Windows\Fonts\segoeuib.ttf", r"C:\Windows\Fonts\seguisb.ttf",
-                                               "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"])
-        self.font_regular = self._first_existing([r"C:\Windows\Fonts\segoeui.ttf",
-                                                  "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"])
+        self.font_bold = font_bold()
+        self.font_regular = font_regular()
         os.makedirs(self.downloads_dir, exist_ok=True)
         os.makedirs(self.output_dir, exist_ok=True)
 

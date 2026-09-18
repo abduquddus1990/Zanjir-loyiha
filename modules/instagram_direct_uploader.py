@@ -9,12 +9,11 @@ if sys.stdout.encoding != 'utf-8':
     except Exception:
         pass
 
-# Add FFmpeg to PATH and set IMAGEIO_FFMPEG_EXE for instagrapi
-ffmpeg_bin = r"C:\Users\Surface\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-9.0-full_build\bin"
-if os.path.exists(ffmpeg_bin) and ffmpeg_bin not in os.environ.get("PATH", ""):
-    os.environ["PATH"] = ffmpeg_bin + os.pathsep + os.environ.get("PATH", "")
-if os.path.exists(os.path.join(ffmpeg_bin, "ffmpeg.exe")):
-    os.environ["IMAGEIO_FFMPEG_EXE"] = os.path.join(ffmpeg_bin, "ffmpeg.exe")
+# FFmpeg (instagrapi uchun ham) - Windows va Linux
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from modules.platform_paths import ensure_ffmpeg
+
+ensure_ffmpeg()
 
 class InstagramDirectUploader:
     def __init__(self, config_path=None, account_key="retrofootball"):
