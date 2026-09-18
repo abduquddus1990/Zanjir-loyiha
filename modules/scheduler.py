@@ -358,10 +358,11 @@ class DailyScheduler:
         """24/7 orqa fonda barcha kanallar seanslarini boshqaruvchi sikl"""
         self._acquire_single_instance_lock()
         print("=" * 70, flush=True)
-        print("⏰ 24/7 DUAL-SEANS ROTATSION SCHEDULER ISHGA TUSHDI", flush=True)
+        print("⏰ 24/7 MULTI-KANAL SCHEDULER ISHGA TUSHDI", flush=True)
         print(f"📌 Asosiy Video Seanslari (Kuniga 2 ta): {', '.join(self.video_schedule)} (11:00 va 19:00)", flush=True)
         print(f"🎨 Mualliflik Logotipi: Variant 5 'ReF' (Top-Right Floating 3D Wordmark)", flush=True)
-        print(f"🔁 Har seans: TG & YT -> bitta video | Instagram Reels -> boshqa video (rotatsiya)", flush=True)
+        print(f"🔁 Har seans: YouTube / Telegram / Instagram -> 3 ta TURLI video", flush=True)
+        print(f"⏳ Platformalararo tanaffus: {self.cross_platform_gap_hours} soat (bitta rolik ikki tarmoqda bir vaqtda chiqmaydi)", flush=True)
         print(f"🔄 Telegram Mirror: 24/7 Muntazam rejim (Oraliq: {self.mirror_interval_minutes} daqiqa)", flush=True)
         print("=" * 70, flush=True)
 
