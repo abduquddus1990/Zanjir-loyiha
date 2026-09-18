@@ -12,13 +12,17 @@ COOKIES = os.path.join(BASE_DIR, "cookies.txt")
 
 def base_args() -> list:
     """Har bir yt-dlp chaqiruviga qo'shiladigan umumiy argumentlar."""
-    args = ["--no-playlist", "--retries", "5", "--fragment-retries", "5",
-            "--extractor-args", "youtube:player_client=default,web_safari"]
-    if os.path.exists(COOKIES) and os.path.getsize(COOKIES) > 50:
+    args = ["--no-playlist", "--retries", "5", "--fragment-retries", "5"]
+    # Cookie faqat serverda kerak: u yerda YouTube bot tekshiruvini qo'yadi.
+    # Noutbukda (uy IP) cookie aksincha "The page needs to be reloaded" xatosini beradi.
+    use_cookies = os.environ.get("ZANJIR_YTDLP_COOKIES", "auto")
+    wanted = use_cookies == "1" or (use_cookies == "auto" and os.name != "nt")
+    if wanted and os.path.exists(COOKIES) and os.path.getsize(COOKIES) > 200:
         args += ["--cookies", COOKIES]
-    js = shutil.which("deno") or shutil.which("node") or shutil.which("bun")
-    if js:
-        args += ["--js-runtimes", f"{os.path.basename(js)}:{js}"]
+    # EJS challenge solver faqat deno bilan ishlaydi (node qo'llab-quvvatlanmaydi)
+    deno = shutil.which("deno")
+    if deno:
+        args += ["--js-runtimes", f"deno:{deno}"]
     return args
 
 

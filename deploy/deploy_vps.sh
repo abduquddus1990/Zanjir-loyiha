@@ -31,7 +31,7 @@ for i in $(seq 1 60); do
   fi
 done
 sudo apt-get update -qq
-sudo apt-get install -y -qq python3 python3-venv python3-pip ffmpeg fonts-dejavu-core git
+sudo apt-get install -y -qq python3 python3-venv python3-pip ffmpeg fonts-dejavu-core git unzip curl
 # Jadval vaqtlari (07:00 / 11:00 / 19:00) Toshkent vaqtida bo'lishi uchun
 sudo timedatectl set-timezone Asia/Tashkent
 mkdir -p /home/ubuntu/Zanjir-loyiha/logs
@@ -70,7 +70,7 @@ $SSH "$HOST" "
   cd $REMOTE_DIR
   python3 -m venv venv 2>/dev/null || true
   ./venv/bin/pip install -q --upgrade pip
-  ./venv/bin/pip install -q -r requirements.txt
+  ./venv/bin/pip install -q --upgrade -r requirements.txt
   ./venv/bin/python -c 'import modules.scheduler' && echo '    modullar yuklandi'
 "
 
