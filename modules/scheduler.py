@@ -83,6 +83,8 @@ class DailyScheduler:
         self.koinot_pipeline = KoinotPipeline(base_dir=self.base_dir)
         self.cross_platform_gap_hours = int(self.config.get('cross_platform_gap_hours', 6))
         self.queue_check_interval = 3 * 3600
+        self.slot_retry_minutes = int(self.config.get('slot_retry_minutes', 12))
+        self.slot_retry_at = {}  # slot_key -> keyingi urinish vaqti (tarmoq uzilsa seans yo'qolmasligi uchun)
         self.last_queue_check = 0.0
         for k_slot in self.koinot_schedule:
             if now_time >= k_slot:
@@ -93,6 +95,21 @@ class DailyScheduler:
             with open(self.config_path, "r", encoding="utf-8") as f:
                 return json.load(f)
         return {}
+
+    def _slot_ready(self, slot_key: str) -> bool:
+        """Slot hali bajarilmagan va (muvaffaqiyatsiz urinishdan keyin) qayta urinish vaqti kelgan bo'lsa True."""
+        if slot_key in self.executed_slots_today:
+            return False
+        return time.time() >= self.slot_retry_at.get(slot_key, 0)
+
+    def _slot_result(self, slot_key: str, ok: bool) -> None:
+        """Seans muvaffaqiyatli bo'lsagina yopiladi; aks holda (masalan internet uzilsa) qayta uriniladi."""
+        if ok:
+            self.executed_slots_today.add(slot_key)
+            self.slot_retry_at.pop(slot_key, None)
+        else:
+            self.slot_retry_at[slot_key] = time.time() + self.slot_retry_minutes * 60
+            print(f"🔁 Seans muvaffaqiyatsiz - {self.slot_retry_minutes} daqiqadan keyin qayta uriniladi ({slot_key})", flush=True)
 
     def complete_missing_metadata(self, max_items: int = 2) -> int:
         """Gemini kvotasi tugagani uchun matnlari to'liq bo'lmay qolgan videolarni yakunlaydi.
@@ -297,13 +314,15 @@ class DailyScheduler:
                 print("⚠️ Seansda hech narsa nashr etilmadi!", flush=True)
 
         print(f"🎉 [{slot_name}] Seans yakunlandi ({published} ta tarmoq)\n", flush=True)
+        return published
 
-    def publish_koinot_sari_post(self, slot_name: str):
-        """Koinot Sari uchun navbatdagi kosmik videoni Instagram Reels'ga joylaydi"""
+    def publish_koinot_sari_post(self, slot_name: str) -> bool:
+        """Koinot Sari uchun navbatdagi kosmik videoni Instagram Reels'ga joylaydi.
+        Nashr etilsa yoki navbat bo'sh bo'lsa True; tarmoq/yuklash xatosida False (seans qayta uriniladi)."""
         print(f"\n🌌 [{slot_name} Seansi] @koinot_sari Instagram Reels tekshirilmoqda...", flush=True)
         if not os.path.exists(self.koinot_db_path):
             print("⚠️ Koinot Sari navbat bazasi topilmadi!", flush=True)
-            return
+            return True
 
         with sqlite3.connect(self.koinot_db_path) as conn:
             conn.row_factory = sqlite3.Row
@@ -317,7 +336,7 @@ class DailyScheduler:
             row = c.fetchone()
             if not row:
                 print("ℹ️ @koinot_sari uchun navbatda yangi video yo'q.", flush=True)
-                return
+                return True
 
             post = dict(row)
             video_path = post["video_path"]
@@ -326,7 +345,7 @@ class DailyScheduler:
 
             if not os.path.exists(video_path):
                 print(f"⚠️ Video fayli topilmadi: {video_path}", flush=True)
-                return
+                return False
 
             print(f"🚀 [Instagram @koinot_sari] Reels yuklanmoqda: {title}...", flush=True)
             try:
@@ -339,10 +358,11 @@ class DailyScheduler:
                     """, (post["id"],))
                     conn.commit()
                     print(f"🎉 @koinot_sari Reels muvaffaqiyatli nashr etildi! (Media ID: {res})", flush=True)
-                else:
-                    print("⚠️ @koinot_sari upload_reel natija qaytarmadi.", flush=True)
+                    return True
+                print("⚠️ @koinot_sari upload_reel natija qaytarmadi.", flush=True)
             except Exception as e:
                 print(f"⚠️ @koinot_sari yuklashda xatolik: {e}", flush=True)
+        return False
 
     def _acquire_single_instance_lock(self):
         """Ikkinchi scheduler nusxasi ishga tushsa, bir slotda 2 marta post chiqmasligi uchun darhol to'xtaydi."""
@@ -379,10 +399,14 @@ class DailyScheduler:
             # 1. Asosiy Video seanslari (11:00 va 19:00)
             for v_slot in self.video_schedule:
                 slot_key = f"{today_str}_video_{v_slot}"
-                if time_str >= v_slot and slot_key not in self.executed_slots_today:
-                    print(f"\n🔔 [Avto-Trigger] {v_slot} dual-seans rotatsiyasi vaqti keldi!", flush=True)
-                    self.executed_slots_today.add(slot_key)
-                    self.publish_dual_session_rotation(v_slot)
+                if time_str >= v_slot and self._slot_ready(slot_key):
+                    print(f"\n🔔 [Avto-Trigger] {v_slot} seansi vaqti keldi!", flush=True)
+                    try:
+                        published = self.publish_dual_session_rotation(v_slot)
+                    except Exception as e:
+                        print(f"⚠️ Seans xatoligi: {e}", flush=True)
+                        published = 0
+                    self._slot_result(slot_key, bool(published))
 
             # 2. Kunlik Retro Rasm seansi (14:30)
             photo_slot_key = f"{today_str}_photo_{self.photo_schedule_time}"
@@ -412,13 +436,14 @@ class DailyScheduler:
             # 4. Koinot Sari seanslari (Har kuni 07:00 va 19:00)
             for k_slot in self.koinot_schedule:
                 k_slot_key = f"{today_str}_koinot_{k_slot}"
-                if time_str >= k_slot and k_slot_key not in self.executed_slots_today:
+                if time_str >= k_slot and self._slot_ready(k_slot_key):
                     print(f"\n🚀 [Avto-Trigger] @koinot_sari {k_slot} seansi vaqti keldi!", flush=True)
-                    self.executed_slots_today.add(k_slot_key)
                     try:
-                        self.publish_koinot_sari_post(k_slot)
+                        ok = self.publish_koinot_sari_post(k_slot)
                     except Exception as e:
                         print(f"⚠️ @koinot_sari post yuklash xatoligi: {e}", flush=True)
+                        ok = False
+                    self._slot_result(k_slot_key, bool(ok))
 
             time.sleep(30)
 
