@@ -77,6 +77,8 @@ class CleanFootballPipeline:
                 c.execute("ALTER TABLE clean_football_posts ADD COLUMN tags TEXT")
             if "english_title" not in cols:
                 c.execute("ALTER TABLE clean_football_posts ADD COLUMN english_title TEXT")
+            if "fb_posted_at" not in cols:
+                c.execute("ALTER TABLE clean_football_posts ADD COLUMN fb_posted_at TIMESTAMP")
             if "narration" not in cols:
                 c.execute("ALTER TABLE clean_football_posts ADD COLUMN narration TEXT")
             conn.commit()

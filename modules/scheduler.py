@@ -23,6 +23,7 @@ from modules.daily_photo_poster import DailyPhotoPoster
 from modules.retro_footbally_pipeline import RetroFootballyPipeline
 from modules.clean_football_pipeline import CleanFootballPipeline
 from modules.koinot_pipeline import KoinotPipeline
+from modules.facebook_uploader import FacebookPageUploader
 
 if sys.stdout.encoding != 'utf-8':
     try:
@@ -81,6 +82,9 @@ class DailyScheduler:
         self.koinot_db_path = os.path.join(self.base_dir, "data", "koinot_queue.db")
         self.koinot_uploader = InstagramDirectUploader(config_path=self.config_path, account_key="koinot_instagram")
         self.koinot_pipeline = KoinotPipeline(base_dir=self.base_dir)
+        self.facebook_uploader = FacebookPageUploader(config_path=self.config_path)
+        if self.facebook_uploader.enabled:
+            self.facebook_uploader.check()
         self.cross_platform_gap_hours = int(self.config.get('cross_platform_gap_hours', 6))
         self.queue_check_interval = 3 * 3600
         self.slot_retry_minutes = int(self.config.get('slot_retry_minutes', 12))
@@ -207,6 +211,21 @@ class DailyScheduler:
             print(f"⚠️ YouTube yuklash muvaffaqiyatsiz: {video['video_id']} (keyingi seansda qayta uriniladi)", flush=True)
         self._refresh_rotation_status(conn, video['video_id'])
 
+    def _publish_facebook(self, conn, video: dict) -> None:
+        """Facebook Page Reels: YouTube bilan bir xil inglizcha versiya va matn."""
+        if video.get('fb_posted_at') or not self.facebook_uploader.enabled:
+            return
+        caption = video.get('youtube_description') or video.get('caption') or ''
+        title = video.get('english_title') or video.get('uzbek_title') or ''
+        fb_id = self.facebook_uploader.upload_reel(video['stamped_video_path'], f"{title}\n\n{caption}")
+        if fb_id:
+            conn.execute("UPDATE clean_football_posts SET fb_posted_at = CURRENT_TIMESTAMP WHERE video_id = ?",
+                         (video['video_id'],))
+            conn.commit()
+            print(f"✅ Facebook Reels: {title}", flush=True)
+        else:
+            print(f"⚠️ Facebook joylash muvaffaqiyatsiz: {video['video_id']}", flush=True)
+
     def _publish_telegram(self, conn, video: dict) -> None:
         """Telegram kanaliga manba videosi HECH QANDAY o'zgarishsiz (asl ovoz, asl uzunlik) joylanadi."""
         if video.get('tg_posted_at'):
@@ -247,7 +266,12 @@ class DailyScheduler:
         """, (video_id,))
         conn.commit()
 
-    PLATFORM_COLUMNS = {"youtube": "yt_posted_at", "telegram": "tg_posted_at", "instagram": "ig_posted_at"}
+    PLATFORM_COLUMNS = {"youtube": "yt_posted_at", "telegram": "tg_posted_at",
+                        "instagram": "ig_posted_at", "facebook": "fb_posted_at"}
+    # Facebook qo'shimcha tarmoq: video 3 ta asosiy tarmoqni o'tagandan keyin ham unga chiqa oladi
+    PLATFORM_STATUSES = {"youtube": ("ready", "in_rotation"), "telegram": ("ready", "in_rotation"),
+                         "instagram": ("ready", "in_rotation"),
+                         "facebook": ("ready", "in_rotation", "completed")}
 
     def _pick_for_platform(self, conn, platform: str, exclude_ids: list) -> dict | None:
         """Shu platformaga hali chiqmagan videoni tanlaydi.
@@ -259,15 +283,17 @@ class DailyScheduler:
         others = [c for c in self.PLATFORM_COLUMNS.values() if c != col]
         gap = self.cross_platform_gap_hours
         placeholders = ",".join("?" for _ in exclude_ids) or "''"
+        statuses = ",".join(f"'{st}'" for st in self.PLATFORM_STATUSES[platform])
+        gap_conditions = " ".join(
+            f"AND ({o} IS NULL OR {o} <= datetime('now', '-{gap} hours'))" for o in others)
         query = f"""
             SELECT * FROM clean_football_posts
-            WHERE status IN ('ready', 'in_rotation')
+            WHERE status IN ({statuses})
               AND {col} IS NULL
               AND stamped_video_path IS NOT NULL
               AND english_title IS NOT NULL
               AND video_id NOT IN ({placeholders})
-              AND ({others[0]} IS NULL OR {others[0]} <= datetime('now', '-{gap} hours'))
-              AND ({others[1]} IS NULL OR {others[1]} <= datetime('now', '-{gap} hours'))
+              {gap_conditions}
             ORDER BY (CASE WHEN status = 'in_rotation' THEN 0 ELSE 1 END), created_at ASC
             LIMIT 1
         """
@@ -291,7 +317,11 @@ class DailyScheduler:
             conn.row_factory = sqlite3.Row
             used, published = [], 0
 
-            for platform in ("youtube", "telegram", "instagram"):
+            platforms = ["youtube", "telegram", "instagram"]
+            if self.facebook_uploader.enabled:
+                platforms.append("facebook")
+
+            for platform in platforms:
                 video = self._pick_for_platform(conn, platform, used)
                 if not video:
                     print(f"ℹ️ {platform}: mos video yo'q (boshqa tarmoqda yaqinda chiqqan yoki navbat bo'sh)", flush=True)
@@ -304,6 +334,8 @@ class DailyScheduler:
                         self._publish_youtube(conn, video)
                     elif platform == "telegram":
                         self._publish_telegram(conn, video)
+                    elif platform == "facebook":
+                        self._publish_facebook(conn, video)
                     else:
                         self._publish_instagram(conn, video)
                     published += 1
