@@ -22,22 +22,30 @@ SCP="scp -i $KEY -o StrictHostKeyChecking=accept-new"
 echo "==> 1/5 Server tayyorlanmoqda ($HOST)"
 $SSH "$HOST" bash -s <<'REMOTE'
 set -e
+# Avtomatik yangilanishlar apt'ni band qilgan bo'lishi mumkin - bo'shashini kutamiz
+for i in $(seq 1 60); do
+  if sudo fuser /var/lib/apt/lists/lock /var/lib/dpkg/lock-frontend >/dev/null 2>&1; then
+    echo "    apt band, kutilmoqda ($i)..."; sleep 10
+  else
+    break
+  fi
+done
 sudo apt-get update -qq
 sudo apt-get install -y -qq python3 python3-venv python3-pip ffmpeg fonts-dejavu-core git
+# Jadval vaqtlari (07:00 / 11:00 / 19:00) Toshkent vaqtida bo'lishi uchun
+sudo timedatectl set-timezone Asia/Tashkent
 mkdir -p /home/ubuntu/Zanjir-loyiha/logs
+date
 REMOTE
 
-echo "==> 2/5 Kod yuklanmoqda (branch: $BRANCH)"
-$SSH "$HOST" "
-  if [ -d $REMOTE_DIR/.git ]; then
-    cd $REMOTE_DIR && git fetch origin && git checkout $BRANCH && git reset --hard origin/$BRANCH
-  else
-    git clone -b $BRANCH https://github.com/abduquddus1990/Zanjir-loyiha.git $REMOTE_DIR
-  fi
-"
+echo "==> 2/5 Kod yuklanmoqda (branch: $BRANCH, to'g'ridan-to'g'ri noutbukdan)"
+# Repozitoriya yopiq bo'lgani uchun server GitHub'dan klonlay olmaydi:
+# git'dagi fayllarni arxivlab, SSH orqali uzatamiz (sirlar bu arxivda yo'q).
+git -C "$LOCAL_DIR" archive --format=tar "$BRANCH" | \
+  $SSH "$HOST" "mkdir -p $REMOTE_DIR && tar -x -C $REMOTE_DIR && echo '    kod ko-chirildi'"
 
 echo "==> 3/5 Sirlar va bazalar ko'chirilmoqda (git'da saqlanmaydi)"
-for f in config.json token.pickle client_secret.json instagram_session.json koinot_instagram_session.json history_instagram_session.json; do
+for f in config.json token.pickle client_secret.json cookies.txt instagram_session.json koinot_instagram_session.json history_instagram_session.json; do
   [ -f "$LOCAL_DIR/$f" ] && $SCP "$LOCAL_DIR/$f" "$HOST:$REMOTE_DIR/$f" && echo "    + $f"
 done
 $SSH "$HOST" "mkdir -p $REMOTE_DIR/data $REMOTE_DIR/music/licensed"
@@ -46,6 +54,17 @@ for f in data/shorts_database.db data/koinot_queue.db; do
 done
 $SCP "$LOCAL_DIR"/music/licensed/*.mp3 "$HOST:$REMOTE_DIR/music/licensed/" 2>/dev/null && echo "    + litsenziyali musiqa" || true
 
+echo "==> 3.5/5 Tayyor videolar ko'chirilmoqda (bir necha yuz MB bo'lishi mumkin)"
+$SSH "$HOST" "mkdir -p $REMOTE_DIR/output/koinot $REMOTE_DIR/output/clean_football $REMOTE_DIR/downloads/koinot $REMOTE_DIR/downloads/clean_football"
+for d in output/koinot output/clean_football downloads/koinot downloads/clean_football; do
+  if ls "$LOCAL_DIR/$d"/*.mp4 >/dev/null 2>&1; then
+    $SCP -C "$LOCAL_DIR/$d"/*.mp4 "$HOST:$REMOTE_DIR/$d/" && echo "    + $d"
+  fi
+done
+if ls "$LOCAL_DIR"/output/clean_football/*.jpg >/dev/null 2>&1; then
+  $SCP -C "$LOCAL_DIR"/output/clean_football/*.jpg "$HOST:$REMOTE_DIR/output/clean_football/" >/dev/null && echo "    + oblozkalar"
+fi
+
 echo "==> 4/5 Python muhiti"
 $SSH "$HOST" "
   cd $REMOTE_DIR
@@ -53,6 +72,16 @@ $SSH "$HOST" "
   ./venv/bin/pip install -q --upgrade pip
   ./venv/bin/pip install -q -r requirements.txt
   ./venv/bin/python -c 'import modules.scheduler' && echo '    modullar yuklandi'
+"
+
+echo "==> 4.5/5 JS runtime (yt-dlp YouTube uchun) va baza yo'llari"
+$SSH "$HOST" "
+  if ! command -v deno >/dev/null 2>&1; then
+    curl -fsSL https://deno.land/install.sh | sh -s -- -y >/dev/null 2>&1 || true
+    sudo ln -sf /home/ubuntu/.deno/bin/deno /usr/local/bin/deno 2>/dev/null || true
+  fi
+  command -v deno >/dev/null 2>&1 && echo '    deno o-rnatildi' || echo '    deno o-rnatilmadi (yt-dlp sekinroq ishlaydi)'
+  cd $REMOTE_DIR && ./venv/bin/python deploy/fix_db_paths.py
 "
 
 echo "==> 5/5 systemd xizmati"

@@ -43,6 +43,7 @@ if sys.stdout.encoding != 'utf-8':
         pass
 
 from modules.platform_paths import ensure_ffmpeg, font_bold, font_regular
+from modules.ytdlp import cmd as ytdlp_cmd
 
 ensure_ffmpeg()
 
@@ -90,10 +91,9 @@ class KoinotPipeline:
         target = os.path.join(self.downloads_dir, f"raw_{video_id}.mp4")
         if os.path.exists(target) and os.path.getsize(target) > 100_000:
             return target
-        subprocess.run([
-            "yt-dlp", "-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
-            "--merge-output-format", "mp4", "--no-playlist", "-o", target, url
-        ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(ytdlp_cmd("-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
+                                 "--merge-output-format", "mp4", "-o", target, url),
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return target
 
     # ------------------------------------------------------------------ Gemini
@@ -332,7 +332,7 @@ Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful 
         for src in sources:
             try:
                 out = subprocess.check_output(
-                    ["yt-dlp", "--flat-playlist", "-J", "--playlist-end", str(limit_per_channel), src],
+                    ytdlp_cmd("--flat-playlist", "-J", "--playlist-end", str(limit_per_channel), src),
                     text=True, encoding="utf-8", stderr=subprocess.DEVNULL)
                 for e in json.loads(out).get("entries", []):
                     vid = e.get("id")

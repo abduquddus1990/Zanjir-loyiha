@@ -20,6 +20,7 @@ if sys.stdout.encoding != 'utf-8':
 
 # FFmpeg va shriftlar (Windows noutbuk va Linux VPS uchun)
 from modules.platform_paths import ensure_ffmpeg, font_bold
+from modules.ytdlp import cmd as ytdlp_cmd
 
 ensure_ffmpeg()
 
@@ -101,7 +102,7 @@ class CleanFootballPipeline:
         results = []
         for ch_url in channels:
             try:
-                cmd = ["yt-dlp", "--flat-playlist", "-J", "--playlist-end", str(limit_per_channel), ch_url]
+                cmd = ytdlp_cmd("--flat-playlist", "-J", "--playlist-end", str(limit_per_channel), ch_url)
                 out = subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL)
                 data = json.loads(out)
                 entries = data.get("entries", [])
@@ -148,13 +149,8 @@ class CleanFootballPipeline:
         if os.path.exists(target_path) and os.path.getsize(target_path) > 100000:
             return target_path
 
-        cmd = [
-            "yt-dlp",
-            "-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
-            "--no-playlist",
-            "-o", target_path,
-            url
-        ]
+        cmd = ytdlp_cmd("-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
+                        "--merge-output-format", "mp4", "-o", target_path, url)
         subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return target_path
 

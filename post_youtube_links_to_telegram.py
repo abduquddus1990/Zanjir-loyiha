@@ -17,6 +17,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from modules.ytdlp import cmd as ytdlp_cmd
 if sys.stdout.encoding != "utf-8":
     try:
         sys.stdout.reconfigure(encoding="utf-8")
@@ -60,7 +61,7 @@ def video_id_of(url: str) -> str:
 
 
 def fetch_info(url: str) -> dict:
-    out = subprocess.check_output(["yt-dlp", "-J", "--no-playlist", url], text=True,
+    out = subprocess.check_output(ytdlp_cmd("-J", url), text=True,
                                   encoding="utf-8", stderr=subprocess.DEVNULL)
     data = json.loads(out)
     return {"id": data.get("id", ""), "title": data.get("title", ""), "description": (data.get("description") or "")[:800]}
@@ -71,8 +72,8 @@ def download(url: str, video_id: str) -> str:
     target = os.path.join(DOWNLOADS, f"{video_id}.mp4")
     if os.path.exists(target) and os.path.getsize(target) > 100_000:
         return target
-    subprocess.run(["yt-dlp", "-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
-                    "--merge-output-format", "mp4", "--no-playlist", "-o", target, url],
+    subprocess.run(ytdlp_cmd("-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
+                             "--merge-output-format", "mp4", "-o", target, url),
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return target
 
