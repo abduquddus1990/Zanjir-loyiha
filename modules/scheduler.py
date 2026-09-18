@@ -81,6 +81,7 @@ class DailyScheduler:
         self.koinot_db_path = os.path.join(self.base_dir, "data", "koinot_queue.db")
         self.koinot_uploader = InstagramDirectUploader(config_path=self.config_path, account_key="koinot_instagram")
         self.koinot_pipeline = KoinotPipeline(base_dir=self.base_dir)
+        self.cross_platform_gap_hours = int(self.config.get('cross_platform_gap_hours', 6))
         self.queue_check_interval = 3 * 3600
         self.last_queue_check = 0.0
         for k_slot in self.koinot_schedule:
@@ -93,8 +94,36 @@ class DailyScheduler:
                 return json.load(f)
         return {}
 
+    def complete_missing_metadata(self, max_items: int = 2) -> int:
+        """Gemini kvotasi tugagani uchun matnlari to'liq bo'lmay qolgan videolarni yakunlaydi.
+        Bunday videolar nashrga chiqmaydi (tanlovda english_title talab qilinadi)."""
+        done = 0
+        try:
+            with sqlite3.connect(self.clean_pipeline.db_path, timeout=30.0) as conn:
+                rows = conn.execute("""SELECT video_id, raw_title, source_channel FROM clean_football_posts
+                                       WHERE status IN ('ready', 'review')
+                                         AND (english_title IS NULL OR youtube_description IS NULL)
+                                       ORDER BY created_at LIMIT ?""", (max_items,)).fetchall()
+            for vid, title, channel in rows:
+                try:
+                    prepared = self.clean_pipeline.prepare_single_video(
+                        {"video_id": vid, "title": title, "channel": channel,
+                         "url": f"https://www.youtube.com/shorts/{vid}"}, force=True)
+                    done += 1
+                    self._send_admin_preview(prepared["video_path"],
+                                             f"⚽ Matnlari yakunlandi\n\n📌 EN: {prepared['english_title']}",
+                                             prepared["cover_path"])
+                except Exception as e:
+                    print(f"⚠️ {vid} matnlari hali yakunlanmadi: {e}", flush=True)
+                    if "Gemini javob bermadi" in str(e):
+                        break
+        except Exception as e:
+            print(f"⚠️ complete_missing_metadata xatoligi: {e}", flush=True)
+        return done
+
     def ensure_clean_video_queue(self, min_queue_size=2, refill_count=4):
         """Yangi toza kanallardan (ReF logotipi bilan) navbatni to'ldiradi"""
+        self.complete_missing_metadata()
         try:
             with sqlite3.connect(self.clean_pipeline.db_path, timeout=30.0) as conn:
                 c = conn.cursor()
@@ -145,33 +174,37 @@ class DailyScheduler:
         except Exception as e:
             print(f"⚠️ Koinot navbatini to'ldirish xatoligi: {e}", flush=True)
 
-    def _publish_youtube_and_telegram(self, conn, video: dict) -> None:
-        """Video'ni YouTube va Telegram'ga joylaydi. Har bir platforma faqat HAQIQIY muvaffaqiyatda belgilanadi
-        va avval joylangan platformaga qayta yuklanmaydi (YouTube dublikatlaridan himoya)."""
-        c = conn.cursor()
-        if not video.get('yt_posted_at'):
-            # YouTube: to'liq inglizcha (sarlavha, tavsif, teglar) + inglizcha AI sharhi qo'shilgan versiya
-            yt_id = self.youtube_uploader.upload_short(
-                video['stamped_video_path'], video.get('english_title') or video['uzbek_title'],
-                video.get('youtube_description') or video['caption'], tags=video.get('tags'))
-            if yt_id:
-                c.execute("UPDATE clean_football_posts SET yt_posted_at = CURRENT_TIMESTAMP WHERE video_id = ?", (video['video_id'],))
-                conn.commit()
-                print(f"✅ YouTube: {video.get('english_title')} (https://youtube.com/shorts/{yt_id})", flush=True)
-            else:
-                print(f"⚠️ YouTube yuklash muvaffaqiyatsiz: {video['video_id']} (keyingi seansda qayta uriniladi)", flush=True)
-        if not video.get('tg_posted_at'):
-            # Telegram kanaliga manba videosi HECH QANDAY o'zgarishsiz (asl ovoz, asl uzunlik) joylanadi
-            tg_source = video.get('raw_video_path') if video.get('raw_video_path') and os.path.exists(video['raw_video_path']) \
-                else video['stamped_video_path']
-            tg_ok, _ = self.multi_publisher.post_to_telegram_channel(
-                tg_source, video['uzbek_title'], thumb_path=video['cover_image_path'])
-            if tg_ok:
-                c.execute("UPDATE clean_football_posts SET tg_posted_at = CURRENT_TIMESTAMP WHERE video_id = ?", (video['video_id'],))
-                conn.commit()
-                print("✅ Telegram kanalga joylandi", flush=True)
-            else:
-                print(f"⚠️ Telegram joylash muvaffaqiyatsiz: {video['video_id']}", flush=True)
+    def _publish_youtube(self, conn, video: dict) -> None:
+        """YouTube: to'liq inglizcha metadata + inglizcha AI sharhi qo'shilgan versiya."""
+        if video.get('yt_posted_at'):
+            return
+        yt_id = self.youtube_uploader.upload_short(
+            video['stamped_video_path'], video.get('english_title') or video['uzbek_title'],
+            video.get('youtube_description') or video['caption'], tags=video.get('tags'))
+        if yt_id:
+            conn.execute("UPDATE clean_football_posts SET yt_posted_at = CURRENT_TIMESTAMP WHERE video_id = ?",
+                         (video['video_id'],))
+            conn.commit()
+            print(f"✅ YouTube: https://youtube.com/shorts/{yt_id}", flush=True)
+        else:
+            print(f"⚠️ YouTube yuklash muvaffaqiyatsiz: {video['video_id']} (keyingi seansda qayta uriniladi)", flush=True)
+        self._refresh_rotation_status(conn, video['video_id'])
+
+    def _publish_telegram(self, conn, video: dict) -> None:
+        """Telegram kanaliga manba videosi HECH QANDAY o'zgarishsiz (asl ovoz, asl uzunlik) joylanadi."""
+        if video.get('tg_posted_at'):
+            return
+        source = video.get('raw_video_path') if video.get('raw_video_path') and os.path.exists(video['raw_video_path']) \
+            else video['stamped_video_path']
+        tg_ok, _ = self.multi_publisher.post_to_telegram_channel(
+            source, video['uzbek_title'], thumb_path=video['cover_image_path'])
+        if tg_ok:
+            conn.execute("UPDATE clean_football_posts SET tg_posted_at = CURRENT_TIMESTAMP WHERE video_id = ?",
+                         (video['video_id'],))
+            conn.commit()
+            print("✅ Telegram kanalga joylandi (o'zgarishsiz)", flush=True)
+        else:
+            print(f"⚠️ Telegram joylash muvaffaqiyatsiz: {video['video_id']}", flush=True)
         self._refresh_rotation_status(conn, video['video_id'])
 
     def _publish_instagram(self, conn, video: dict) -> None:
@@ -197,55 +230,73 @@ class DailyScheduler:
         """, (video_id,))
         conn.commit()
 
-    def _pick_video(self, conn, missing_column: str, exclude_id: str = None) -> dict | None:
-        """Avval rotatsiyadagi (shu platformaga hali chiqmagan) videoni, bo'lmasa yangi 'ready' videoni tanlaydi."""
-        c = conn.cursor()
-        for status in ("in_rotation", "ready"):
-            c.execute(f"""
-                SELECT * FROM clean_football_posts
-                WHERE status = ? AND {missing_column} IS NULL AND video_id != ?
-                ORDER BY created_at ASC LIMIT 1
-            """, (status, exclude_id or ""))
-            row = c.fetchone()
-            if row:
-                return dict(row)
-        return None
+    PLATFORM_COLUMNS = {"youtube": "yt_posted_at", "telegram": "tg_posted_at", "instagram": "ig_posted_at"}
+
+    def _pick_for_platform(self, conn, platform: str, exclude_ids: list) -> dict | None:
+        """Shu platformaga hali chiqmagan videoni tanlaydi.
+
+        QAT'IY QOIDA: bitta video boshqa platformada oxirgi `cross_platform_gap_hours` soat ichida chiqqan bo'lsa,
+        u hozir tanlanmaydi - shunda bir xil rolik turli tarmoqlarda bir vaqtda paydo bo'lmaydi.
+        """
+        col = self.PLATFORM_COLUMNS[platform]
+        others = [c for c in self.PLATFORM_COLUMNS.values() if c != col]
+        gap = self.cross_platform_gap_hours
+        placeholders = ",".join("?" for _ in exclude_ids) or "''"
+        query = f"""
+            SELECT * FROM clean_football_posts
+            WHERE status IN ('ready', 'in_rotation')
+              AND {col} IS NULL
+              AND stamped_video_path IS NOT NULL
+              AND english_title IS NOT NULL
+              AND video_id NOT IN ({placeholders})
+              AND ({others[0]} IS NULL OR {others[0]} <= datetime('now', '-{gap} hours'))
+              AND ({others[1]} IS NULL OR {others[1]} <= datetime('now', '-{gap} hours'))
+            ORDER BY (CASE WHEN status = 'in_rotation' THEN 0 ELSE 1 END), created_at ASC
+            LIMIT 1
+        """
+        row = conn.execute(query, exclude_ids).fetchone()
+        return dict(row) if row else None
 
     def publish_dual_session_rotation(self, slot_name: str):
         """
-        Har seansda: YouTube & TG -> bitta video, Instagram Reels -> boshqa video.
-        Rotatsiyadagi videolar ustuvor: 11:00 da IG'ga chiqqan video 19:00 da YouTube/TG'ga chiqadi va aksincha.
+        Har seansda 3 ta TURLI video, har biri bitta platformaga:
+          YouTube -> A, Telegram -> B, Instagram -> C.
+        Video keyingi platformaga faqat kamida `cross_platform_gap_hours` soatdan keyin o'tadi,
+        shuning uchun bir xil rolik hech qachon ikki tarmoqda bir vaqtda chiqmaydi.
         """
         print(f"\n=======================================================", flush=True)
-        print(f"🚀 [{slot_name} Seansi] ReF Videolari 3 Ta Tarmoqda Rotatsiya Qilinmoqda...", flush=True)
+        print(f"🚀 [{slot_name} Seansi] ReF Rotatsiyasi (platformalar bo'yicha taqsimlangan)", flush=True)
         print(f"=======================================================", flush=True)
 
-        self.ensure_clean_video_queue(min_queue_size=2, refill_count=4)
+        self.ensure_clean_video_queue(min_queue_size=3, refill_count=3)
 
         with sqlite3.connect(self.clean_pipeline.db_path, timeout=30.0) as conn:
             conn.row_factory = sqlite3.Row
-            yt_video = self._pick_video(conn, "yt_posted_at")
-            ig_video = self._pick_video(conn, "ig_posted_at", exclude_id=yt_video["video_id"] if yt_video else None)
+            used, published = [], 0
 
-            if not yt_video and not ig_video:
-                print("⚠️ Seans uchun tayyor video topilmadi!", flush=True)
-                return
-
-            if yt_video:
-                print(f"📺 [{slot_name} - YouTube & TG] {yt_video['uzbek_title']}", flush=True)
+            for platform in ("youtube", "telegram", "instagram"):
+                video = self._pick_for_platform(conn, platform, used)
+                if not video:
+                    print(f"ℹ️ {platform}: mos video yo'q (boshqa tarmoqda yaqinda chiqqan yoki navbat bo'sh)", flush=True)
+                    continue
+                used.append(video["video_id"])
+                title = video.get("english_title") or video.get("uzbek_title")
+                print(f"▶️ [{slot_name}] {platform.upper()}: {title}", flush=True)
                 try:
-                    self._publish_youtube_and_telegram(conn, yt_video)
+                    if platform == "youtube":
+                        self._publish_youtube(conn, video)
+                    elif platform == "telegram":
+                        self._publish_telegram(conn, video)
+                    else:
+                        self._publish_instagram(conn, video)
+                    published += 1
                 except Exception as e:
-                    print(f"⚠️ YouTube/TG xatoligi: {e}", flush=True)
+                    print(f"⚠️ {platform} xatoligi: {e}", flush=True)
 
-            if ig_video:
-                print(f"📸 [{slot_name} - Instagram Reels] {ig_video['uzbek_title']}", flush=True)
-                try:
-                    self._publish_instagram(conn, ig_video)
-                except Exception as e:
-                    print(f"⚠️ Instagram xatoligi: {e}", flush=True)
+            if not published:
+                print("⚠️ Seansda hech narsa nashr etilmadi!", flush=True)
 
-        print(f"🎉 [{slot_name}] Dual-Seans Rotatsiyasi Yakunlandi!\n", flush=True)
+        print(f"🎉 [{slot_name}] Seans yakunlandi ({published} ta tarmoq)\n", flush=True)
 
     def publish_koinot_sari_post(self, slot_name: str):
         """Koinot Sari uchun navbatdagi kosmik videoni Instagram Reels'ga joylaydi"""
