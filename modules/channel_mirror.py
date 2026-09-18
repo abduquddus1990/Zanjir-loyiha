@@ -146,17 +146,16 @@ class ChannelMirror:
         if not cleaned or len(cleaned) < 3:
             return ""
 
-        # 1-usul: Gemini AI (Eng mukammal va tabiiy o'zbek tili jurnalistikasi)
+        # Gemini AI (yagona tarjima yo'li - zaxira Google Translate TZ bo'yicha olib tashlangan)
         api_key = self.config.get("gemini_api_key")
         if api_key:
-            models_to_try = ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-flash-latest"]
-            for model_name in models_to_try:
-                try:
-                    import google.generativeai as genai
-                    genai.configure(api_key=api_key)
-                    model = genai.GenerativeModel(model_name)
+            try:
+                from modules.gemini_client import GeminiClient
 
-                    prompt = f"""
+                if not hasattr(self, "_gemini"):
+                    self._gemini = GeminiClient(api_key, self.config.get("gemini_models"))
+
+                prompt = f"""
 Siz professional o'zbek futbol jurnalistisiz. Quyidagi rus tilidagi futbol postini O'zbek tiliga tabiiy, jonli, jozibador va 100% grammatik to'g'ri qilib tarjima qiling.
 Matn:
 \"\"\"{cleaned}\"\"\"
@@ -165,19 +164,18 @@ TALABLAR:
 1. So'zma-so'z emas, ma'noga urg'u berib chiroyli o'zbek tilida yozing.
 2. Barcha gaplar to'liq va tugallangan bo'lsin.
 3. Hech qanday HTML kodlar (&#39;, &#10;, &quot;) ishlatilmasin, oddiy tutuq belgisi ' va yangi qator ishlatilsin.
-4. Faqat tayyor o'zbekcha matnni o'zini qaytaring, hech qanday qo'shimcha izohsiz.
+4. JSON qaytaring: {{"uzbek_text": "tayyor o'zbekcha matn"}}
 """
-                    resp = model.generate_content(prompt)
-                    tr_text = resp.text.strip()
-                    for _ in range(2):
-                        tr_text = html.unescape(tr_text)
-                    tr_text = re.sub(r'&#(\d+);', lambda m: chr(int(m.group(1))), tr_text)
-                    tr_text = re.sub(r'[\U000E0020-\U000E007F]', '', tr_text)
-                    tr_text = tr_text.replace("&quot;", '"').replace("&amp;", '&').replace("&lt;", '<').replace("&gt;", '>')
-                    if tr_text and len(tr_text) >= 3:
-                        return tr_text
-                except Exception as e:
-                    print(f"⚠️ Gemini ({model_name}) tarjima xatoligi: {e}", flush=True)
+                tr_text = str(self._gemini.json([prompt]).get("uzbek_text", "")).strip()
+                for _ in range(2):
+                    tr_text = html.unescape(tr_text)
+                tr_text = re.sub(r'&#(\d+);', lambda m: chr(int(m.group(1))), tr_text)
+                tr_text = re.sub(r'[\U000E0020-\U000E007F]', '', tr_text)
+                tr_text = tr_text.replace("&quot;", '"').replace("&amp;", '&').replace("&lt;", '<').replace("&gt;", '>')
+                if tr_text and len(tr_text) >= 3:
+                    return tr_text
+            except Exception as e:
+                print(f"⚠️ Gemini tarjima xatoligi: {str(e)[:160]}", flush=True)
 
         # TZ 5-bo'lim (Strict Fail-Safe): Google Translate zaxirasi olib tashlandi - u "so'zma-so'z", chala
         # va noto'g'ri (masalan 1-shaxsga o'tgan) tarjimalar berardi. Gemini ishlamasa post tashlab ketiladi.

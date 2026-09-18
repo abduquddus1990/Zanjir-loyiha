@@ -49,8 +49,16 @@ for f in config.json token.pickle client_secret.json cookies.txt instagram_sessi
   [ -f "$LOCAL_DIR/$f" ] && $SCP "$LOCAL_DIR/$f" "$HOST:$REMOTE_DIR/$f" && echo "    + $f"
 done
 $SSH "$HOST" "mkdir -p $REMOTE_DIR/data $REMOTE_DIR/music/licensed"
+# Bazalar: server ishga tushgandan keyin ASOSIY nusxa serverda bo'ladi (nashr tarixi u yerda yoziladi).
+# Shuning uchun faqat serverda baza yo'q bo'lsa ko'chiramiz; majburan yuborish uchun: WITH_DB=1
 for f in data/shorts_database.db data/koinot_queue.db; do
-  [ -f "$LOCAL_DIR/$f" ] && $SCP "$LOCAL_DIR/$f" "$HOST:$REMOTE_DIR/$f" && echo "    + $f"
+  if [ -f "$LOCAL_DIR/$f" ]; then
+    if [ "${WITH_DB:-0}" = "1" ] || ! $SSH "$HOST" "test -f $REMOTE_DIR/$f"; then
+      $SCP "$LOCAL_DIR/$f" "$HOST:$REMOTE_DIR/$f" && echo "    + $f"
+    else
+      echo "    = $f (serverdagi baza saqlandi)"
+    fi
+  fi
 done
 $SCP "$LOCAL_DIR"/music/licensed/*.mp3 "$HOST:$REMOTE_DIR/music/licensed/" 2>/dev/null && echo "    + litsenziyali musiqa" || true
 
