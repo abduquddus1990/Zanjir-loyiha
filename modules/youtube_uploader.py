@@ -12,12 +12,14 @@ if sys.stdout.encoding != 'utf-8':
         pass
 
 class YouTubeUploader:
-    def __init__(self, config_path=None):
+    def __init__(self, config_path=None, token_file="token.pickle", channel_type="football"):
         base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         self.base_dir = base_dir
         self.config_path = config_path or os.path.join(base_dir, "config.json")
         self.config = self._load_config()
-        self.token_pickle = os.path.join(base_dir, "token.pickle")
+        self.token_file = token_file
+        self.channel_type = channel_type
+        self.token_pickle = os.path.join(base_dir, token_file)
         self.client_secret = os.path.join(base_dir, "client_secret.json")
         self.youtube = None
         self.authenticate()
@@ -54,7 +56,7 @@ class YouTubeUploader:
             print("⚠️ token.pickle topilmadi! YouTube ga yuklash uchun avtorizatsiya kerak.")
             return False
 
-    def upload_short(self, video_path: str, title: str, description: str = "", tags: list = None) -> str | None:
+    def upload_short(self, video_path: str, title: str, description: str = "", tags: list = None, channel_type: str = None) -> str | None:
         """Shorts videosini YouTube kanalga yuklaydi"""
         if not self.youtube:
             if not self.authenticate():
@@ -63,47 +65,55 @@ class YouTubeUploader:
 
         from googleapiclient.http import MediaFileUpload
 
+        ctype = channel_type or self.channel_type
         if isinstance(tags, str):
             try:
                 tags = json.loads(tags)
             except Exception:
                 tags = []
-        # Har video uchun Gemini teglari; umumiy "ronaldo/viral" kabi mos kelmaydigan teglar qo'yilmaydi
-        tags = list(dict.fromkeys((tags or []) + ["football", "soccer", "retrofootball"]))[:15]
 
         import html
         clean_title = html.unescape(title).replace("#shorts", "").strip()[:90]
         if "#shorts" not in clean_title.lower():
             clean_title += " #shorts"
 
-        # Kanal to'liq INGLIZ tilida yuritiladi (AQSH/Yevropa auditoriyasi uchun)
-        tg_channel = self.config.get("telegram_channel", "@retrofootball_official").lstrip("@")
-        channel_links = (
-            f"\n\nFollow us:\n"
-            f"📸 Instagram: {self.config.get('instagram_account', 'https://instagram.com/retrofootball_official')}\n"
-            f"✈️ Telegram: https://t.me/{tg_channel}\n"
-            f"📘 Facebook: {self.config.get('facebook_page', 'https://facebook.com/retrofootballofficial')}\n\n"
-            f"#shorts #football #soccer #retrofootball"
-        )
+        if ctype == "koinot":
+            tags = list(dict.fromkeys((tags or []) + ["koinot", "kosmos", "astronomiya", "fazo", "ilm", "koinotsari", "space"]))[:15]
+            channel_links = (
+                f"\n\nBizni kuzatib boring / Follow us:\n"
+                f"📸 Instagram: https://instagram.com/koinot_sari\n"
+                f"📺 YouTube: https://youtube.com/@koinot_sari\n\n"
+                f"#shorts #koinot #kosmos #astronomiya #fazo #ilm #koinotsari #uzbekistan"
+            )
+            cat_id = "28"  # 28 = Science & Technology
+            lang = "uz"
+        else:
+            tags = list(dict.fromkeys((tags or []) + ["football", "soccer", "retrofootball"]))[:15]
+            tg_channel = self.config.get("telegram_channel", "@retrofootball_official").lstrip("@")
+            channel_links = (
+                f"\n\nFollow us:\n"
+                f"📸 Instagram: {self.config.get('instagram_account', 'https://instagram.com/retrofootball_official')}\n"
+                f"✈️ Telegram: https://t.me/{tg_channel}\n"
+                f"📘 Facebook: {self.config.get('facebook_page', 'https://facebook.com/retrofootballofficial')}\n\n"
+                f"#shorts #football #soccer #retrofootball"
+            )
+            cat_id = "17"  # 17 = Sports
+            lang = "en"
 
         if description and len(description.strip()) > 5:
             clean_desc = html.unescape(description).strip()
             full_desc = f"{clean_desc}{channel_links}"
         else:
-            full_desc = (
-                f"{clean_title}\n\n"
-                f"🔥 Relive the greatest and most iconic moments in football history!"
-                f"{channel_links}"
-            )
+            full_desc = f"{clean_title}{channel_links}"
 
         body = {
             "snippet": {
                 "title": clean_title,
                 "description": full_desc,
                 "tags": tags,
-                "categoryId": "17",  # 17 = Sports
-                "defaultLanguage": "en",
-                "defaultAudioLanguage": "en"
+                "categoryId": cat_id,
+                "defaultLanguage": lang,
+                "defaultAudioLanguage": lang
             },
             "status": {
                 "privacyStatus": "public",

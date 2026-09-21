@@ -75,8 +75,24 @@ def authenticate_youtube():
     
     with open(token_pickle, "wb") as token:
         pickle.dump(creds, token)
+    koinot_pickle = os.path.join(base_dir, "koinot_youtube_token.pickle")
+    with open(koinot_pickle, "wb") as token:
+        pickle.dump(creds, token)
         
-    print("SUCCESS_TOKEN_SAVED: token.pickle muvaffaqiyatli saqlandi!", flush=True)
+    print("SUCCESS_TOKEN_SAVED: token.pickle va koinot_youtube_token.pickle muvaffaqiyatli saqlandi!", flush=True)
+
+    try:
+        from googleapiclient.discovery import build
+        youtube = build("youtube", "v3", credentials=creds)
+        req = youtube.channels().list(mine=True, part="snippet,statistics")
+        res = req.execute()
+        items = res.get("items", [])
+        if items:
+            ch = items[0]
+            print(f"🎉 Kanal muvaffaqiyatli ulandi: {ch['snippet']['title']} (ID: {ch['id']})", flush=True)
+    except Exception as e:
+        print(f"Kanal ma'lumotlarini olishda xatolik: {e}", flush=True)
+
     return True
 
 if __name__ == "__main__":
