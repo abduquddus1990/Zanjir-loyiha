@@ -400,51 +400,8 @@ class DailyScheduler:
         return False
 
     def publish_koinot_youtube_post(self, slot_name: str) -> bool:
-        """Koinot Sari uchun navbatdagi videoni YouTube Shorts'ga joylaydi (Instagram ketma-ketligida)."""
-        print(f"\n🌌 [{slot_name} Seansi] @koinot_sari YouTube Shorts tekshirilmoqda...", flush=True)
-        if not os.path.exists(self.koinot_db_path):
-            print("⚠️ Koinot Sari navbat bazasi topilmadi!", flush=True)
-            return True
-
-        with sqlite3.connect(self.koinot_db_path) as conn:
-            conn.row_factory = sqlite3.Row
-            c = conn.cursor()
-            c.execute("""
-                SELECT * FROM koinot_posts
-                WHERE (youtube_status = 'pending' OR youtube_status IS NULL)
-                  AND (youtube_scheduled_for IS NULL OR youtube_scheduled_for <= ?)
-                ORDER BY id ASC LIMIT 1
-            """, (datetime.now().strftime("%Y-%m-%d %H:%M:%S"),))
-            row = c.fetchone()
-            if not row:
-                print("ℹ️ @koinot_sari uchun YouTube navbatida video yo'q.", flush=True)
-                return True
-
-            post = dict(row)
-            video_path = post["video_path"]
-            caption = post["caption"]
-            title = post["video_title"]
-
-            if not os.path.exists(video_path):
-                print(f"⚠️ Video fayli topilmadi: {video_path}", flush=True)
-                return False
-
-            print(f"🚀 [YouTube @koinot_sari] Shorts yuklanmoqda: {title}...", flush=True)
-            try:
-                yt_id = self.koinot_youtube_uploader.upload_short(video_path, title, caption, channel_type="koinot")
-                if yt_id:
-                    c.execute("""
-                        UPDATE koinot_posts 
-                        SET youtube_status = 'posted', youtube_uploaded_at = CURRENT_TIMESTAMP, youtube_video_id = ? 
-                        WHERE id = ?
-                    """, (yt_id, post["id"]))
-                    conn.commit()
-                    print(f"🎉 @koinot_sari YouTube Shorts muvaffaqiyatli nashr etildi! (https://youtube.com/shorts/{yt_id})", flush=True)
-                    return True
-                print("⚠️ @koinot_sari YouTube yuklash natija qaytarmadi.", flush=True)
-            except Exception as e:
-                print(f"⚠️ @koinot_sari YouTube yuklashda xatolik: {e}", flush=True)
-        return False
+        """Koinot/Veritas YouTube yuklash butunlay to'xtatildi."""
+        return True
 
     def _acquire_single_instance_lock(self):
         """Ikkinchi scheduler nusxasi ishga tushsa, bir slotda 2 marta post chiqmasligi uchun darhol to'xtaydi."""
