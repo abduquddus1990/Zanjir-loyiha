@@ -208,7 +208,7 @@ Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful 
         threshold = max(12, int(w * 0.012))
         limit = min(int(h * 0.5), top_end + int(h * 0.06))
         y = top_end
-        while y < limit:
+        while y < limit and y < len(rows):
             if rows[y] > threshold:
                 top_end = y + 1
             y += 1
