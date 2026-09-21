@@ -166,7 +166,7 @@ TALABLAR:
 3. Hech qanday HTML kodlar (&#39;, &#10;, &quot;) ishlatilmasin, oddiy tutuq belgisi ' va yangi qator ishlatilsin.
 4. JSON qaytaring: {{"uzbek_text": "tayyor o'zbekcha matn"}}
 """
-                tr_text = str(self._gemini.json([prompt]).get("uzbek_text", "")).strip()
+                tr_text = str(self._gemini.json([prompt], lite=True).get("uzbek_text", "")).strip()
                 for _ in range(2):
                     tr_text = html.unescape(tr_text)
                 tr_text = re.sub(r'&#(\d+);', lambda m: chr(int(m.group(1))), tr_text)

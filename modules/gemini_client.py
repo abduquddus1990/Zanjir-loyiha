@@ -6,7 +6,8 @@ import os
 import json
 import time
 
-DEFAULT_MODELS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3-flash-preview", "gemini-flash-latest"]
+DEFAULT_MODELS = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-3.5-flash", "gemini-3.6-flash"]
+LITE_MODELS = ["gemini-2.5-flash-lite", "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"]
 TRANSIENT_MARKERS = ("503", "429", "500", "UNAVAILABLE", "RESOURCE_EXHAUSTED", "disconnected", "timed out", "deadline")
 INLINE_LIMIT = 19 * 1024 * 1024
 
@@ -38,7 +39,7 @@ class GeminiClient:
             uploaded = self.client.files.get(name=uploaded.name)
         raise RuntimeError("Gemini Files API: video tayyor bo'lmadi (timeout)")
 
-    def json(self, contents, temperature: float = 0.2) -> dict:
+    def json(self, contents, temperature: float = 0.2, lite: bool = False, models: list | None = None) -> dict:
         from google.genai import types
 
         config = types.GenerateContentConfig(
@@ -46,8 +47,9 @@ class GeminiClient:
             temperature=temperature,
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
         )
+        candidate_models = models or (LITE_MODELS if lite else self.models)
         last_err = None
-        for model in self.models:
+        for model in candidate_models:
             for attempt in range(3):
                 try:
                     resp = self.client.models.generate_content(model=model, contents=contents, config=config)

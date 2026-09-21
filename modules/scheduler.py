@@ -89,7 +89,7 @@ class DailyScheduler:
         if self.facebook_uploader.enabled:
             self.facebook_uploader.check()
         self.cross_platform_gap_hours = int(self.config.get('cross_platform_gap_hours', 6))
-        self.queue_check_interval = 3 * 3600
+        self.queue_check_interval = int(self.config.get('queue_check_interval_hours', 6)) * 3600
         self.slot_retry_minutes = int(self.config.get('slot_retry_minutes', 12))
         self.slot_retry_at = {}  # slot_key -> keyingi urinish vaqti (tarmoq uzilsa seans yo'qolmasligi uchun)
         self.last_queue_check = 0.0

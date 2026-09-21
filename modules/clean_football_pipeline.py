@@ -266,7 +266,7 @@ keep each item's "start" unchanged, keep club names in their real spelling. Fix 
 Return JSON: {{"ok": bool, "issues": ["..."], "english_title": "...", "narration": [{{"start": n, "text": "..."}}],
 "uzbek_title": "...", "uzbek_caption": "..."}}
 """
-        res = self._gemini().json([prompt])
+        res = self._gemini().json([prompt], lite=True)
         if res.get("issues"):
             print(f"🛠 Faktcheker: {res['issues']}", flush=True)
         if res.get("narration"):

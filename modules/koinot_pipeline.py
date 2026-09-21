@@ -104,8 +104,8 @@ class KoinotPipeline:
             self._gemini = GeminiClient(self.config.get("gemini_api_key", ""), self.models)
         return self._gemini
 
-    def _gemini_json(self, contents) -> dict:
-        return self._gemini_client().json(contents)
+    def _gemini_json(self, contents, lite: bool = False) -> dict:
+        return self._gemini_client().json(contents, lite=lite)
 
     def analyze_video(self, video_path: str, source_title: str = "") -> dict:
 
@@ -152,7 +152,7 @@ Check: (1) meaning matches the source, (2) no added facts, numbers, consequences
 (3) grammatical, natural Uzbek Latin, (4) max 70 characters, no emojis.
 Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful corrected Uzbek headline or empty"}}
 """
-        result = self._gemini_json([prompt])
+        result = self._gemini_json([prompt], lite=True)
         if result.get("ok"):
             return strip_emojis(analysis["uz_headline"])
         fixed = strip_emojis(result.get("fixed_headline", ""))
@@ -385,9 +385,11 @@ Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful 
             queued = conn.execute("SELECT COUNT(*) FROM koinot_posts WHERE status = 'queued'").fetchone()[0]
         if queued >= min_queued or added >= max_new:
             return added
+        trials = 0
         for cand in self.fetch_candidates():
-            if added >= max_new:
+            if added >= max_new or trials >= 2:
                 break
+            trials += 1
             try:
                 self.process(cand["video_id"], url=cand["url"], source_title=cand["title"])
                 added += 1
