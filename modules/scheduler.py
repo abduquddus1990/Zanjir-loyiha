@@ -450,7 +450,11 @@ class DailyScheduler:
         return False
 
     def publish_veritas_youtube_post(self, slot_name: str) -> bool:
-        """@koinot_sari videosining ingliz tilidagi versiyasini @veritascosmica YouTube kanaliga joylaydi."""
+        """@koinot_sari videosining ingliz tilidagi versiyasini @veritascosmica YouTube kanaliga joylaydi.
+        Foydalanuvchi birinchi namunani ko'rib tasdiqlaguncha config.json'dagi
+        veritas_youtube_enabled=false orqali avtomatik jadval to'xtatib turiladi."""
+        if not self.config.get("veritas_youtube_enabled", False):
+            return True
         print(f"\n🪐 [{slot_name} Seansi] @veritascosmica YouTube Shorts tekshirilmoqda...", flush=True)
         if not os.path.exists(self.koinot_db_path):
             return True
