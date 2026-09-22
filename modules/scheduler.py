@@ -85,6 +85,9 @@ class DailyScheduler:
         self.koinot_youtube_uploader = YouTubeUploader(
             config_path=self.config_path, token_file="koinot_youtube_token.pickle", channel_type="koinot"
         )
+        self.veritas_youtube_uploader = YouTubeUploader(
+            config_path=self.config_path, token_file="veritas_youtube_token.pickle", channel_type="veritas"
+        )
         self.facebook_uploader = FacebookPageUploader(config_path=self.config_path)
         if self.facebook_uploader.enabled:
             self.facebook_uploader.check()
@@ -446,6 +449,53 @@ class DailyScheduler:
                 print(f"⚠️ @koinot_sari YouTube yuklashda xatolik: {e}", flush=True)
         return False
 
+    def publish_veritas_youtube_post(self, slot_name: str) -> bool:
+        """@koinot_sari videosining ingliz tilidagi versiyasini @veritascosmica YouTube kanaliga joylaydi."""
+        print(f"\n🪐 [{slot_name} Seansi] @veritascosmica YouTube Shorts tekshirilmoqda...", flush=True)
+        if not os.path.exists(self.koinot_db_path):
+            return True
+
+        with sqlite3.connect(self.koinot_db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            c = conn.cursor()
+            c.execute("""
+                SELECT * FROM koinot_posts
+                WHERE veritas_status = 'pending'
+                  AND veritas_video_path IS NOT NULL AND veritas_video_path != ''
+                  AND (veritas_scheduled_for IS NULL OR veritas_scheduled_for <= ?)
+                ORDER BY id ASC LIMIT 1
+            """, (datetime.now().strftime("%Y-%m-%d %H:%M:%S"),))
+            row = c.fetchone()
+            if not row:
+                print("ℹ️ @veritascosmica uchun YouTube navbatida video yo'q.", flush=True)
+                return True
+
+            post = dict(row)
+            video_path = post["veritas_video_path"]
+            caption = post["veritas_caption"]
+            title = post["veritas_video_title"]
+
+            if not os.path.exists(video_path):
+                print(f"⚠️ Veritas video fayli topilmadi: {video_path}", flush=True)
+                return False
+
+            print(f"🚀 [YouTube @veritascosmica] Shorts yuklanmoqda: {title}...", flush=True)
+            try:
+                yt_id = self.veritas_youtube_uploader.upload_short(video_path, title, caption, channel_type="veritas")
+                if yt_id:
+                    c.execute("""
+                        UPDATE koinot_posts
+                        SET veritas_status = 'posted', veritas_uploaded_at = CURRENT_TIMESTAMP, veritas_video_id = ?
+                        WHERE id = ?
+                    """, (yt_id, post["id"]))
+                    conn.commit()
+                    print(f"🎉 @veritascosmica YouTube Shorts muvaffaqiyatli nashr etildi! (https://youtube.com/shorts/{yt_id})", flush=True)
+                    return True
+                print("⚠️ @veritascosmica YouTube yuklash natija qaytarmadi.", flush=True)
+            except Exception as e:
+                print(f"⚠️ @veritascosmica YouTube yuklashda xatolik: {e}", flush=True)
+        return False
+
     def _acquire_single_instance_lock(self):
         """Ikkinchi scheduler nusxasi ishga tushsa, bir slotda 2 marta post chiqmasligi uchun darhol to'xtaydi."""
         import socket
@@ -529,7 +579,12 @@ class DailyScheduler:
                         ok_yt = self.publish_koinot_youtube_post(k_slot)
                     except Exception as e:
                         print(f"⚠️ @koinot_sari YouTube yuklash xatoligi: {e}", flush=True)
-                    self._slot_result(k_slot_key, bool(ok_ig or ok_yt))
+                    ok_veritas = False
+                    try:
+                        ok_veritas = self.publish_veritas_youtube_post(k_slot)
+                    except Exception as e:
+                        print(f"⚠️ @veritascosmica YouTube yuklash xatoligi: {e}", flush=True)
+                    self._slot_result(k_slot_key, bool(ok_ig or ok_yt or ok_veritas))
 
             time.sleep(30)
 

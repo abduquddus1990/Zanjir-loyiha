@@ -87,6 +87,15 @@ class YouTubeUploader:
             )
             cat_id = "28"  # 28 = Science & Technology
             lang = "uz"
+        elif ctype == "veritas":
+            tags = list(dict.fromkeys((tags or []) + ["space", "cosmos", "astronomy", "science", "veritascosmica"]))[:15]
+            channel_links = (
+                f"\n\nFollow us:\n"
+                f"📺 YouTube: https://youtube.com/@veritascosmica\n\n"
+                f"#shorts #space #cosmos #astronomy #science #veritascosmica"
+            )
+            cat_id = "28"  # 28 = Science & Technology
+            lang = "en"
         else:
             tags = list(dict.fromkeys((tags or []) + ["football", "soccer", "retrofootball"]))[:15]
             tg_channel = self.config.get("telegram_channel", "@retrofootball_official").lstrip("@")

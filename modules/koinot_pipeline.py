@@ -66,6 +66,7 @@ class KoinotPipeline:
         self.downloads_dir = os.path.join(self.base_dir, "downloads", "koinot")
         self.output_dir = os.path.join(self.base_dir, "output", "koinot")
         self.badge_path = os.path.join(self.base_dir, "assets", "koinot", "koinot_fibonacci_badge.png")
+        self.veritas_badge_path = os.path.join(self.base_dir, "assets", "veritas", "veritas_badge.png")
         self.models = self.config.get("gemini_models")
         self.font_bold = font_bold()
         self.font_regular = font_regular()
@@ -127,34 +128,45 @@ STEP 2 - Uzbek (Latin script) texts:
 - "uz_caption": Instagram/Telegram description in natural Uzbek: 3-5 short paragraphs, accurate science facts only
   (if unsure - omit), emojis allowed, ending with a question to the audience, then "👉 @koinot_sari" and
   "#koinot #kosmos #astronomiya #fazo #ilm #koinotsari".
+
+STEP 3 - English texts (for the sister YouTube channel @veritascosmica, same source, do NOT skip):
+- "en_headline": a clean, faithful English on-screen hook, max 70 characters, NO emojis. If on_screen_text is already
+  English, lightly polish it (fix typos/casing) without changing meaning; do not add facts, numbers or exaggeration.
+- "en_caption": YouTube description in natural English: 3-5 short paragraphs, accurate science facts only (if unsure -
+  omit), emojis allowed, ending with a question to the audience, then "👉 @veritascosmica" and
+  "#space #cosmos #astronomy #science #veritascosmica".
 - "confidence": 0-1, your confidence that on_screen_text was read correctly.
 
-Return JSON with keys: on_screen_text, spoken_summary, text_boxes, uz_literal, uz_headline, uz_caption, confidence.
+Return JSON with keys: on_screen_text, spoken_summary, text_boxes, uz_literal, uz_headline, uz_caption,
+en_headline, en_caption, confidence.
 """
         gemini = self._gemini_client()
         data = gemini.json([gemini.video_part(video_path), prompt])
-        for key in ("on_screen_text", "uz_headline", "uz_caption", "text_boxes"):
+        for key in ("on_screen_text", "uz_headline", "uz_caption", "en_headline", "en_caption", "text_boxes"):
             if not data.get(key):
                 raise RuntimeError(f"Gemini javobida '{key}' yo'q (Fail-Safe)")
         if float(data.get("confidence", 0)) < 0.6:
             raise RuntimeError(f"Kadrdagi matn ishonchsiz o'qildi (confidence={data.get('confidence')})")
         return data
 
-    def verify_headline(self, analysis: dict) -> str:
+    def verify_headline(self, analysis: dict, lang: str = "uz") -> str:
         """Ikkinchi mustaqil tekshiruv: sarlavha asl matnga sodiqmi? Bo'lmasa tuzatilgan variant yoki xato."""
+        key = "uz_headline" if lang == "uz" else "en_headline"
+        lang_name = "UZBEK" if lang == "uz" else "ENGLISH"
+        grammar_rule = "grammatical, natural Uzbek Latin" if lang == "uz" else "grammatical, natural English"
         prompt = f"""
-You are a strict fact-checking editor. Compare an Uzbek headline with its source.
+You are a strict fact-checking editor. Compare a {lang_name} headline with its source.
 SOURCE on-screen text: {json.dumps(analysis["on_screen_text"], ensure_ascii=False)}
 SOURCE video summary: {json.dumps(analysis.get("spoken_summary", ""), ensure_ascii=False)}
-UZBEK headline: {json.dumps(analysis["uz_headline"], ensure_ascii=False)}
+{lang_name} headline: {json.dumps(analysis[key], ensure_ascii=False)}
 
 Check: (1) meaning matches the source, (2) no added facts, numbers, consequences or exaggeration,
-(3) grammatical, natural Uzbek Latin, (4) max 70 characters, no emojis.
-Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful corrected Uzbek headline or empty"}}
+(3) {grammar_rule}, (4) max 70 characters, no emojis.
+Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful corrected {lang_name} headline or empty"}}
 """
         result = self._gemini_json([prompt], lite=True)
         if result.get("ok"):
-            return strip_emojis(analysis["uz_headline"])
+            return strip_emojis(analysis[key])
         fixed = strip_emojis(result.get("fixed_headline", ""))
         print(f"🛠 Sarlavha tuzatildi. Muammolar: {result.get('issues')}", flush=True)
         if not fixed or len(fixed) > 80:
@@ -232,7 +244,10 @@ Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful 
             lines.append(cur)
         return lines
 
-    def create_overlay(self, path: str, headline: str, top_cover: int, bottom_cover: int) -> None:
+    def create_overlay(self, path: str, headline: str, top_cover: int, bottom_cover: int,
+                        brand_name: str = "Koinot Sari", brand_handle: str = "@koinot_sari",
+                        badge_path: str = "") -> None:
+        badge_path = badge_path or self.badge_path
         img = Image.new("RGBA", (CANVAS_W, CANVAS_H), (0, 0, 0, 0))
         draw = ImageDraw.Draw(img)
         pad_x = 60
@@ -257,11 +272,11 @@ Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful 
 
         # Brend sarlavhasi (soxta verified belgisisiz)
         x, y = pad_x, 70
-        if os.path.exists(self.badge_path):
-            badge = Image.open(self.badge_path).convert("RGBA").resize((84, 84), Image.Resampling.LANCZOS)
+        if os.path.exists(badge_path):
+            badge = Image.open(badge_path).convert("RGBA").resize((84, 84), Image.Resampling.LANCZOS)
             img.paste(badge, (x, y), badge)
-        draw.text((x + 104, y + 4), "Koinot Sari", font=ImageFont.truetype(self.font_bold, 40), fill=(255, 255, 255, 255))
-        draw.text((x + 104, y + 52), "@koinot_sari", font=ImageFont.truetype(self.font_regular, 27), fill=(94, 234, 212, 255))
+        draw.text((x + 104, y + 4), brand_name, font=ImageFont.truetype(self.font_bold, 40), fill=(255, 255, 255, 255))
+        draw.text((x + 104, y + 52), brand_handle, font=ImageFont.truetype(self.font_regular, 27), fill=(94, 234, 212, 255))
 
         # Headline: pastga, video boshlanishiga yaqin tekislanadi
         line_h = int(font_head.size * 1.25)
@@ -272,8 +287,8 @@ Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful 
 
         if bottom_cover < CANVAS_H - 60:
             f_bot = ImageFont.truetype(self.font_regular, 30)
-            tw = draw.textlength("@koinot_sari", font=f_bot)
-            draw.text(((CANVAS_W - tw) / 2, bottom_cover + 40), "@koinot_sari", font=f_bot, fill=(156, 163, 175, 230))
+            tw = draw.textlength(brand_handle, font=f_bot)
+            draw.text(((CANVAS_W - tw) / 2, bottom_cover + 40), brand_handle, font=f_bot, fill=(156, 163, 175, 230))
         img.save(path, "PNG")
 
     # ------------------------------------------------------------------ render
@@ -292,9 +307,10 @@ Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful 
         ], check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     # ------------------------------------------------------------------ navbat
-    def next_free_slot(self, conn) -> str:
+    def next_free_slot(self, conn, column: str = "scheduled_for") -> str:
+        """Berilgan ustunda navbatdagi bo'sh 07:00/19:00 slotni topadi (mavjud yozuvlar orasidagi eng kattasidan keyin)."""
         slots = self.config.get("koinot_schedule", ["07:00", "19:00"])
-        row = conn.execute("SELECT MAX(scheduled_for) FROM koinot_posts WHERE status = 'queued'").fetchone()
+        row = conn.execute(f"SELECT MAX({column}) FROM koinot_posts").fetchone()
         base = datetime.now()
         if row and row[0]:
             base = max(base, datetime.strptime(row[0], "%Y-%m-%d %H:%M:%S"))
@@ -307,13 +323,19 @@ Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful 
             day += timedelta(days=1)
         raise RuntimeError("Bo'sh slot topilmadi")
 
-    def enqueue(self, video_id: str, title: str, video_path: str, caption: str) -> str:
+    def enqueue(self, video_id: str, title: str, video_path: str, caption: str,
+                veritas_path: str = "", veritas_title: str = "", veritas_caption: str = "") -> str:
         with sqlite3.connect(self.db_path, timeout=30.0) as conn:
-            slot = self.next_free_slot(conn)
+            slot = self.next_free_slot(conn, "scheduled_for")
+            veritas_slot = self.next_free_slot(conn, "veritas_scheduled_for") if veritas_path else None
             conn.execute("""
-                INSERT INTO koinot_posts (video_id, video_title, video_path, caption, scheduled_for, status)
-                VALUES (?, ?, ?, ?, ?, 'queued')
-            """, (video_id, title, video_path, caption, slot))
+                INSERT INTO koinot_posts
+                    (video_id, video_title, video_path, caption, scheduled_for, status,
+                     veritas_video_path, veritas_video_title, veritas_caption, veritas_scheduled_for, veritas_status)
+                VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?)
+            """, (video_id, title, video_path, caption, slot,
+                  veritas_path, veritas_title, veritas_caption, veritas_slot,
+                  'pending' if veritas_path else None))
             conn.commit()
         return slot
 
@@ -372,9 +394,14 @@ Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful 
                     conn.commit()
                 continue
             with sqlite3.connect(self.db_path, timeout=30.0) as conn:
-                slot = self.next_free_slot(conn)
+                slot = self.next_free_slot(conn, "scheduled_for")
+                veritas_slot = self.next_free_slot(conn, "veritas_scheduled_for")
                 conn.execute("""UPDATE koinot_posts SET video_path = ?, video_title = ?, caption = ?, status = 'queued',
-                                scheduled_for = ? WHERE id = ?""", (r["video_path"], r["headline"], r["caption"], slot, row_id))
+                                scheduled_for = ?, veritas_video_path = ?, veritas_video_title = ?, veritas_caption = ?,
+                                veritas_scheduled_for = ?, veritas_status = 'pending' WHERE id = ?""",
+                             (r["video_path"], r["headline"], r["caption"], slot,
+                              r["veritas_video_path"], r["veritas_headline"], r["veritas_caption"], veritas_slot,
+                              row_id))
                 conn.commit()
             done += 1
         return done
@@ -418,8 +445,10 @@ Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful 
         analysis = self.analyze_video(raw, source_title)
         print(f"   Kadrdagi asl matn: {analysis['on_screen_text']}", flush=True)
         print(f"   So'zma-so'z tarjima: {analysis.get('uz_literal')}", flush=True)
-        headline = self.verify_headline(analysis)
+        headline = self.verify_headline(analysis, lang="uz")
         print(f"   ✅ Tasdiqlangan sarlavha: {headline}", flush=True)
+        en_headline = self.verify_headline(analysis, lang="en")
+        print(f"   ✅ Confirmed English headline: {en_headline}", flush=True)
 
         w, h = self.probe_size(raw)
         top_src, bottom_src = self.cover_regions(raw, analysis["text_boxes"])
@@ -434,10 +463,22 @@ Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful 
         self.render(raw, overlay, final)
         print(f"🎬 Render tayyor: {final}", flush=True)
 
+        veritas_overlay = os.path.join(out_dir, f"veritas_overlay_{video_id}.png")
+        veritas_final = os.path.join(out_dir, f"veritas_{video_id}.mp4")
+        self.create_overlay(veritas_overlay, en_headline, top_cover, bottom_cover,
+                             brand_name="Veritas Cosmica", brand_handle="@veritascosmica",
+                             badge_path=self.veritas_badge_path)
+        self.render(raw, veritas_overlay, veritas_final)
+        print(f"🎬 Veritas render tayyor: {veritas_final}", flush=True)
+
         result = {"video_id": video_id, "headline": headline, "caption": analysis["uz_caption"],
-                  "on_screen_text": analysis["on_screen_text"], "video_path": final}
+                  "on_screen_text": analysis["on_screen_text"], "video_path": final,
+                  "veritas_headline": en_headline, "veritas_caption": analysis["en_caption"],
+                  "veritas_video_path": veritas_final}
         if queue:
-            result["scheduled_for"] = self.enqueue(video_id, headline, final, analysis["uz_caption"])
+            result["scheduled_for"] = self.enqueue(video_id, headline, final, analysis["uz_caption"],
+                                                     veritas_path=veritas_final, veritas_title=en_headline,
+                                                     veritas_caption=analysis["en_caption"])
             print(f"🗓 Navbatga qo'shildi: {result['scheduled_for']}", flush=True)
         return result
 
