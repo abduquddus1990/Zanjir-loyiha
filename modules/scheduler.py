@@ -211,6 +211,9 @@ class DailyScheduler:
         """YouTube: to'liq inglizcha metadata + inglizcha AI sharhi qo'shilgan versiya."""
         if video.get('yt_posted_at'):
             return
+        if not read_controls().get("retrofootball_youtube_enabled", True):
+            print("⏸ retrofootball_youtube_enabled=false, YouTube yuklash o'tkazib yuborildi.", flush=True)
+            return
         yt_id = self.youtube_uploader.upload_short(
             video['stamped_video_path'], video.get('english_title') or video['uzbek_title'],
             video.get('youtube_description') or video['caption'], tags=video.get('tags'))

@@ -51,6 +51,7 @@ CHANNEL_ENABLE_KEY = {
     "koinot_yt": "koinot_youtube_enabled",
     "veritas": "veritas_youtube_enabled",
     "football": "retrofootball_enabled",
+    "football_yt": "retrofootball_youtube_enabled",
 }
 SCHEDULE_CONFIG_KEY = {
     "koinot": "koinot_schedule",
@@ -68,7 +69,7 @@ HELP_TEXT = (
     "/resume &lt;kanal&gt; - davom ettirish\n"
     "/post_now &lt;kanal&gt; - navbatdagini darhol yuklash\n"
     "/schedule &lt;kanal&gt; HH:MM HH:MM - jadval vaqtlarini o'zgartirish\n\n"
-    "kanal: koinot_ig, koinot_yt, veritas, football\n"
+    "kanal: koinot_ig, koinot_yt, veritas, football, football_yt\n"
     "(schedule uchun: koinot, veritas, football)\n\n"
     "Video havolasi yuborsangiz - qaysi kanalga tayyorlansin, tanlab beraman."
 )
@@ -141,6 +142,7 @@ class AdminBot:
                     fb_queued = c.execute("""SELECT COUNT(*) FROM clean_football_posts
                         WHERE yt_posted_at IS NULL OR tg_posted_at IS NULL OR ig_posted_at IS NULL""").fetchone()[0]
                     lines.append(f"\n⚽ <b>football</b> ({flag('retrofootball_enabled')})\nTugallanmagan: {fb_queued}")
+                    lines.append(f"\n📺 <b>football_yt</b> ({flag('retrofootball_youtube_enabled')})")
                 except Exception:
                     pass
         return "\n".join(lines)

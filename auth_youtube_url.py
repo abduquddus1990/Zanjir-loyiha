@@ -1,3 +1,11 @@
+"""@retrofootball_official YouTube kanali uchun OAuth avtorizatsiya (token.pickle).
+
+DIQQAT: Google hisobingizga kirganingizda aynan retrofootball kanalini tanlang - bu
+skript endi faqat token.pickle'ga yozadi (avval koinot_youtube_token.pickle'ni ham
+xatolik bilan qayta yozib, @koinot_sari kanaliga retrofootball videosi tasodifan
+yuklanishiga sabab bo'lgan edi). Koinot/Veritas uchun mos alohida skriptlar bor:
+auth_veritas_youtube.py (Veritas Cosmica).
+"""
 import os
 import sys
 import pickle
@@ -75,11 +83,8 @@ def authenticate_youtube():
     
     with open(token_pickle, "wb") as token:
         pickle.dump(creds, token)
-    koinot_pickle = os.path.join(base_dir, "koinot_youtube_token.pickle")
-    with open(koinot_pickle, "wb") as token:
-        pickle.dump(creds, token)
-        
-    print("SUCCESS_TOKEN_SAVED: token.pickle va koinot_youtube_token.pickle muvaffaqiyatli saqlandi!", flush=True)
+
+    print("SUCCESS_TOKEN_SAVED: token.pickle muvaffaqiyatli saqlandi!", flush=True)
 
     try:
         from googleapiclient.discovery import build
@@ -90,6 +95,9 @@ def authenticate_youtube():
         if items:
             ch = items[0]
             print(f"🎉 Kanal muvaffaqiyatli ulandi: {ch['snippet']['title']} (ID: {ch['id']})", flush=True)
+            bad = ("koinot", "veritas")
+            if any(b in ch["snippet"]["title"].lower() for b in bad):
+                print("⚠️ DIQQAT: bu Koinot/Veritas kanaliga o'xshaydi, retrofootball emas - noto'g'ri kanal tanlandimi?", flush=True)
     except Exception as e:
         print(f"Kanal ma'lumotlarini olishda xatolik: {e}", flush=True)
 

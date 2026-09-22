@@ -14,6 +14,7 @@ DEFAULTS = {
     "koinot_youtube_enabled": True,
     "veritas_youtube_enabled": True,
     "retrofootball_enabled": True,
+    "retrofootball_youtube_enabled": True,
 }
 
 
