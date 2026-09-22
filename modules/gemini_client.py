@@ -6,8 +6,10 @@ import os
 import json
 import time
 
-DEFAULT_MODELS = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-3.5-flash", "gemini-3.6-flash"]
-LITE_MODELS = ["gemini-2.5-flash-lite", "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"]
+# gemini-2.5-flash(-lite) retired for this project ("no longer available to new users" - 404);
+# ordered by published per-token price among models this key can actually reach.
+DEFAULT_MODELS = ["gemini-flash-latest", "gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash"]
+LITE_MODELS = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
 TRANSIENT_MARKERS = ("503", "429", "500", "UNAVAILABLE", "RESOURCE_EXHAUSTED", "disconnected", "timed out", "deadline")
 INLINE_LIMIT = 19 * 1024 * 1024
 
