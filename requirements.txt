@@ -2,6 +2,7 @@ google-auth-oauthlib
 google-auth-httplib2
 google-api-python-client
 google-genai
+anthropic
 instagrapi
 requests
 beautifulsoup4

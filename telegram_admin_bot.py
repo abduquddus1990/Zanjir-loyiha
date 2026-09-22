@@ -41,6 +41,22 @@ if project_dir not in sys.path:
 import requests
 from modules.bot_controls import read_controls, write_controls
 
+CLAUDE_SYSTEM_PROMPT = (
+    "Siz Zanjir-loyiha (ko'p kanalli video avtomatizatsiya tizimi) egasiga Telegram orqali "
+    "yordam beruvchi yordamchisiz. Loyiha quyidagilarni avtomatik boshqaradi: "
+    "@retrofootball_official (futbol qisqa videolari - YouTube/Telegram/Instagram/Facebook), "
+    "@koinot_sari (fazo/astronomiya, o'zbekcha, Instagram+YouTube), "
+    "@veritascosmica (xuddi shu fazo videolari ingliz tilida, faqat YouTube). "
+    "Kontent Gemini API orqali avtomatik tarjima/render qilinadi, YouTube/Instagram'ga "
+    "avtomatik yuklanadi, hammasi VPS serverda 24/7 ishlaydi. "
+    "Siz FAQAT savolga javob berasiz va maslahat berasiz - hech qanday amalni o'zingiz bajara "
+    "olmaysiz (fayl o'zgartira olmaysiz, deploy qila olmaysiz, buyruq ishga tushira olmaysiz). "
+    "Amaliy ishlar uchun foydalanuvchiga botning / buyruqlaridan foydalanishni yoki Claude Code "
+    "sessiyasiga murojaat qilishni maslahat bering. Javoblaringiz qisqa va aniq bo'lsin - bu "
+    "Telegram chat, uzun insho emas. O'zbek tilida (lotin yozuvida) javob bering."
+)
+CLAUDE_HISTORY_LIMIT = 12  # oxirgi shuncha xabar (savol+javob juftlari) xotirada saqlanadi
+
 CONFIG_PATH = "config.json"
 KOINOT_DB = "data/koinot_queue.db"
 FOOTBALL_DB = "data/shorts_database.db"
@@ -71,7 +87,8 @@ HELP_TEXT = (
     "/schedule &lt;kanal&gt; HH:MM HH:MM - jadval vaqtlarini o'zgartirish\n\n"
     "kanal: koinot_ig, koinot_yt, veritas, football, football_yt\n"
     "(schedule uchun: koinot, veritas, football)\n\n"
-    "Video havolasi yuborsangiz - qaysi kanalga tayyorlansin, tanlab beraman."
+    "Video havolasi yuborsangiz - qaysi kanalga tayyorlansin, tanlab beraman.\n"
+    "Oddiy savol yozsangiz - Claude javob beradi (faqat maslahat, amal bajarmaydi)."
 )
 
 
@@ -87,6 +104,7 @@ class AdminBot:
         self.admin_chat_id = str(self.config.get("telegram_chat_id", ""))
         self.api = f"https://api.telegram.org/bot{self.token}"
         self.last_update_id = None
+        self.claude_history = []  # [{"role": "user"/"assistant", "content": "..."}]
         if not self.admin_chat_id:
             print("❌ config.json'da telegram_chat_id yo'q - bot hech kimga javob bermaydi!", flush=True)
 
@@ -315,6 +333,35 @@ class AdminBot:
             conn.commit()
             return f"✅ @veritascosmica YouTube: https://youtube.com/shorts/{yt_id}"
 
+    # ------------------------------------------------------------------ Claude Q&A
+    def handle_ai_question(self, chat_id, text):
+        api_key = self.config.get("anthropic_api_key", "")
+        if not api_key:
+            self.send(chat_id, "⚠️ Claude bilan suhbat hali sozlanmagan (config.json'da anthropic_api_key yo'q).")
+            return
+        threading.Thread(target=self._ai_worker, args=(chat_id, text, api_key), daemon=True).start()
+
+    def _ai_worker(self, chat_id, text, api_key):
+        try:
+            import anthropic
+            client = anthropic.Anthropic(api_key=api_key)
+            self.claude_history.append({"role": "user", "content": text})
+            self.claude_history = self.claude_history[-CLAUDE_HISTORY_LIMIT:]
+            response = client.messages.create(
+                model="claude-opus-5",
+                max_tokens=1024,
+                system=CLAUDE_SYSTEM_PROMPT,
+                output_config={"effort": "low"},
+                messages=self.claude_history,
+            )
+            answer = next((b.text for b in response.content if b.type == "text"), "").strip()
+            if not answer:
+                answer = "(javob bo'sh qaytdi)"
+            self.claude_history.append({"role": "assistant", "content": answer})
+            self.send(chat_id, answer)
+        except Exception as e:
+            self.send(chat_id, f"⚠️ Claude xatoligi: {e}")
+
     # ------------------------------------------------------------------ link processing
     def handle_link(self, chat_id, url):
         keyboard = {"inline_keyboard": [[
@@ -421,7 +468,7 @@ class AdminBot:
         elif "http://" in text or "https://" in text:
             self.handle_link(chat_id, text)
         else:
-            self.send(chat_id, "Buyruq yoki video havolasi yuboring. /help")
+            self.handle_ai_question(chat_id, text)
 
 
 if __name__ == "__main__":
