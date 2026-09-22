@@ -92,18 +92,22 @@ $SSH "$HOST" "
   cd $REMOTE_DIR && ./venv/bin/python deploy/fix_db_paths.py
 "
 
-echo "==> 5/5 systemd xizmati"
+echo "==> 5/5 systemd xizmatlari"
 $SCP "$LOCAL_DIR/deploy/zanjir-scheduler.service" "$HOST:/tmp/zanjir-scheduler.service"
+$SCP "$LOCAL_DIR/deploy/zanjir-telegram-bot.service" "$HOST:/tmp/zanjir-telegram-bot.service"
 $SSH "$HOST" "
   sudo mv /tmp/zanjir-scheduler.service /etc/systemd/system/zanjir-scheduler.service
+  sudo mv /tmp/zanjir-telegram-bot.service /etc/systemd/system/zanjir-telegram-bot.service
   sudo systemctl daemon-reload
-  sudo systemctl enable zanjir-scheduler
-  sudo systemctl restart zanjir-scheduler
+  sudo systemctl enable zanjir-scheduler zanjir-telegram-bot
+  sudo systemctl restart zanjir-scheduler zanjir-telegram-bot
   sleep 5
   systemctl is-active zanjir-scheduler
+  systemctl is-active zanjir-telegram-bot
 "
 
 echo
 echo "✅ Tayyor. Jurnalni ko'rish:"
 echo "   ssh -i $KEY $HOST 'tail -f $REMOTE_DIR/logs/scheduler.log'"
+echo "   ssh -i $KEY $HOST 'tail -f $REMOTE_DIR/logs/telegram_bot.log'"
 echo "⚠️  Endi noutbukdagi scheduler'ni to'xtating, aks holda postlar ikki marta chiqadi."

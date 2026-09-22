@@ -24,6 +24,7 @@ from modules.retro_footbally_pipeline import RetroFootballyPipeline
 from modules.clean_football_pipeline import CleanFootballPipeline
 from modules.koinot_pipeline import KoinotPipeline
 from modules.facebook_uploader import FacebookPageUploader
+from modules.bot_controls import read_controls
 
 if sys.stdout.encoding != 'utf-8':
     try:
@@ -318,6 +319,10 @@ class DailyScheduler:
         Video keyingi platformaga faqat kamida `cross_platform_gap_hours` soatdan keyin o'tadi,
         shuning uchun bir xil rolik hech qachon ikki tarmoqda bir vaqtda chiqmaydi.
         """
+        if not read_controls().get("retrofootball_enabled", True):
+            print(f"⏸ retrofootball_enabled=false (Telegram bot orqali pauza qilingan), {slot_name} seansi o'tkazib yuborildi.", flush=True)
+            return 0
+
         print(f"\n=======================================================", flush=True)
         print(f"🚀 [{slot_name} Seansi] ReF Rotatsiyasi (platformalar bo'yicha taqsimlangan)", flush=True)
         print(f"=======================================================", flush=True)
@@ -363,6 +368,9 @@ class DailyScheduler:
         """Koinot Sari uchun navbatdagi kosmik videoni Instagram Reels'ga joylaydi.
         Nashr etilsa yoki navbat bo'sh bo'lsa True; tarmoq/yuklash xatosida False (seans qayta uriniladi)."""
         print(f"\n🌌 [{slot_name} Seansi] @koinot_sari Instagram Reels tekshirilmoqda...", flush=True)
+        if not read_controls().get("koinot_instagram_enabled", True):
+            print("⏸ koinot_instagram_enabled=false (Telegram bot orqali pauza qilingan), o'tkazib yuborildi.", flush=True)
+            return True
         if not os.path.exists(self.koinot_db_path):
             print("⚠️ Koinot Sari navbat bazasi topilmadi!", flush=True)
             return True
@@ -395,12 +403,13 @@ class DailyScheduler:
                 res = self.koinot_uploader.upload_reel(video_path, caption)
                 if res:
                     c.execute("""
-                        UPDATE koinot_posts 
-                        SET status = 'posted', uploaded_at = CURRENT_TIMESTAMP 
+                        UPDATE koinot_posts
+                        SET status = 'posted', uploaded_at = CURRENT_TIMESTAMP
                         WHERE id = ?
                     """, (post["id"],))
                     conn.commit()
                     print(f"🎉 @koinot_sari Reels muvaffaqiyatli nashr etildi! (Media ID: {res})", flush=True)
+                    self._notify_admin(f"🌌 @koinot_sari Instagram'ga yuklandi\n📌 {title}")
                     return True
                 print("⚠️ @koinot_sari upload_reel natija qaytarmadi.", flush=True)
             except Exception as e:
@@ -410,6 +419,9 @@ class DailyScheduler:
     def publish_koinot_youtube_post(self, slot_name: str) -> bool:
         """Koinot Sari uchun navbatdagi videoni YouTube Shorts'ga joylaydi (Instagram ketma-ketligida)."""
         print(f"\n🌌 [{slot_name} Seansi] @koinot_sari YouTube Shorts tekshirilmoqda...", flush=True)
+        if not read_controls().get("koinot_youtube_enabled", True):
+            print("⏸ koinot_youtube_enabled=false (Telegram bot orqali pauza qilingan), o'tkazib yuborildi.", flush=True)
+            return True
         if not os.path.exists(self.koinot_db_path):
             print("⚠️ Koinot Sari navbat bazasi topilmadi!", flush=True)
             return True
@@ -448,6 +460,7 @@ class DailyScheduler:
                     """, (yt_id, post["id"]))
                     conn.commit()
                     print(f"🎉 @koinot_sari YouTube Shorts muvaffaqiyatli nashr etildi! (https://youtube.com/shorts/{yt_id})", flush=True)
+                    self._notify_admin(f"🌌 @koinot_sari YouTube'ga yuklandi\n📌 {title}\nhttps://youtube.com/shorts/{yt_id}")
                     return True
                 print("⚠️ @koinot_sari YouTube yuklash natija qaytarmadi.", flush=True)
             except Exception as e:
@@ -456,9 +469,8 @@ class DailyScheduler:
 
     def publish_veritas_youtube_post(self, slot_name: str) -> bool:
         """@koinot_sari videosining ingliz tilidagi versiyasini @veritascosmica YouTube kanaliga joylaydi.
-        Foydalanuvchi birinchi namunani ko'rib tasdiqlaguncha config.json'dagi
-        veritas_youtube_enabled=false orqali avtomatik jadval to'xtatib turiladi."""
-        if not self.config.get("veritas_youtube_enabled", False):
+        Telegram bot orqali pauza qilinishi mumkin (data/bot_controls.json)."""
+        if not read_controls().get("veritas_youtube_enabled", True):
             return True
         print(f"\n🪐 [{slot_name} Seansi] @veritascosmica YouTube Shorts tekshirilmoqda...", flush=True)
         if not os.path.exists(self.koinot_db_path):
@@ -499,11 +511,25 @@ class DailyScheduler:
                     """, (yt_id, post["id"]))
                     conn.commit()
                     print(f"🎉 @veritascosmica YouTube Shorts muvaffaqiyatli nashr etildi! (https://youtube.com/shorts/{yt_id})", flush=True)
+                    self._notify_admin(f"🪐 @veritascosmica YouTube'ga yuklandi\n📌 {title}\nhttps://youtube.com/shorts/{yt_id}")
                     return True
                 print("⚠️ @veritascosmica YouTube yuklash natija qaytarmadi.", flush=True)
             except Exception as e:
                 print(f"⚠️ @veritascosmica YouTube yuklashda xatolik: {e}", flush=True)
         return False
+
+    def _notify_admin(self, text: str) -> None:
+        """Adminga (telegram_chat_id) oddiy matnli xabar yuboradi; xato bo'lsa jarayonni to'xtatmaydi."""
+        try:
+            import requests
+            token = self.config.get("telegram_bot_token")
+            chat_id = self.config.get("telegram_chat_id")
+            if not token or not chat_id:
+                return
+            requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
+                           data={"chat_id": chat_id, "text": text}, timeout=15)
+        except Exception as e:
+            print(f"⚠️ Admin xabari yuborilmadi: {e}", flush=True)
 
     def _acquire_single_instance_lock(self):
         """Ikkinchi scheduler nusxasi ishga tushsa, bir slotda 2 marta post chiqmasligi uchun darhol to'xtaydi."""

@@ -1,0 +1,19 @@
+[Unit]
+Description=Zanjir-loyiha Telegram admin bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/Zanjir-loyiha
+Environment=PYTHONIOENCODING=utf-8
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/ubuntu/Zanjir-loyiha/venv/bin/python -u telegram_admin_bot.py
+Restart=always
+RestartSec=10
+StandardOutput=append:/home/ubuntu/Zanjir-loyiha/logs/telegram_bot.log
+StandardError=append:/home/ubuntu/Zanjir-loyiha/logs/telegram_bot.log
+
+[Install]
+WantedBy=multi-user.target

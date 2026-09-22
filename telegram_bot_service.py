@@ -1,6 +1,11 @@
 import os
 import sys
 
+# ESKIRGAN: telegram_admin_bot.py bu faylning vazifasini (va boshqa ko'p narsani)
+# o'z ichiga oladi hamda xavfsizroq (faqat egasiga javob beradi). Buni qo'lda ishga
+# tushirmang - xuddi shu bot tokenidan foydalanadi, ikkalasi bir vaqtda ishlasa
+# Telegram getUpdates konflikt beradi (409).
+
 # Windows konsolida emojilar xatolik bermasligi uchun UTF-8
 if sys.stdout.encoding != 'utf-8':
     sys.stdout.reconfigure(encoding='utf-8')
