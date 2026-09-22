@@ -45,7 +45,7 @@ git -C "$LOCAL_DIR" archive --format=tar "$BRANCH" | \
   $SSH "$HOST" "mkdir -p $REMOTE_DIR && tar -x -C $REMOTE_DIR && echo '    kod ko-chirildi'"
 
 echo "==> 3/5 Sirlar va bazalar ko'chirilmoqda (git'da saqlanmaydi)"
-for f in config.json token.pickle client_secret.json cookies.txt instagram_session.json koinot_instagram_session.json history_instagram_session.json; do
+for f in config.json token.pickle koinot_youtube_token.pickle veritas_youtube_token.pickle client_secret.json cookies.txt instagram_session.json koinot_instagram_session.json history_instagram_session.json; do
   [ -f "$LOCAL_DIR/$f" ] && $SCP "$LOCAL_DIR/$f" "$HOST:$REMOTE_DIR/$f" && echo "    + $f"
 done
 $SSH "$HOST" "mkdir -p $REMOTE_DIR/data $REMOTE_DIR/music/licensed"
