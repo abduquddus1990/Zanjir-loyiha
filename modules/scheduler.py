@@ -100,6 +100,11 @@ class DailyScheduler:
             if now_time >= k_slot:
                 self.executed_slots_today.add(f"{self.current_day_str}_koinot_{k_slot}")
 
+        self.veritas_schedule = self.config.get("veritas_schedule", ["07:00", "19:00"])
+        for v_slot in self.veritas_schedule:
+            if now_time >= v_slot:
+                self.executed_slots_today.add(f"{self.current_day_str}_veritas_{v_slot}")
+
     def _load_config(self) -> dict:
         if os.path.exists(self.config_path):
             with open(self.config_path, "r", encoding="utf-8") as f:
@@ -583,12 +588,19 @@ class DailyScheduler:
                         ok_yt = self.publish_koinot_youtube_post(k_slot)
                     except Exception as e:
                         print(f"⚠️ @koinot_sari YouTube yuklash xatoligi: {e}", flush=True)
+                    self._slot_result(k_slot_key, bool(ok_ig or ok_yt))
+
+            # 5. Veritas Cosmica seanslari (o'z jadvali - koinot_schedule'dan mustaqil)
+            for v_slot in self.veritas_schedule:
+                v_slot_key = f"{today_str}_veritas_{v_slot}"
+                if time_str >= v_slot and self._slot_ready(v_slot_key):
+                    print(f"\n🪐 [Avto-Trigger] @veritascosmica {v_slot} seansi vaqti keldi!", flush=True)
                     ok_veritas = False
                     try:
-                        ok_veritas = self.publish_veritas_youtube_post(k_slot)
+                        ok_veritas = self.publish_veritas_youtube_post(v_slot)
                     except Exception as e:
                         print(f"⚠️ @veritascosmica YouTube yuklash xatoligi: {e}", flush=True)
-                    self._slot_result(k_slot_key, bool(ok_ig or ok_yt or ok_veritas))
+                    self._slot_result(v_slot_key, bool(ok_veritas))
 
             time.sleep(30)
 

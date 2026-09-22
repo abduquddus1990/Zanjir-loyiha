@@ -308,8 +308,9 @@ Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful 
 
     # ------------------------------------------------------------------ navbat
     def next_free_slot(self, conn, column: str = "scheduled_for") -> str:
-        """Berilgan ustunda navbatdagi bo'sh 07:00/19:00 slotni topadi (mavjud yozuvlar orasidagi eng kattasidan keyin)."""
-        slots = self.config.get("koinot_schedule", ["07:00", "19:00"])
+        """Berilgan ustunda navbatdagi bo'sh slotni topadi (mavjud yozuvlar orasidagi eng kattasidan keyin)."""
+        config_key = "veritas_schedule" if column == "veritas_scheduled_for" else "koinot_schedule"
+        slots = self.config.get(config_key, ["07:00", "19:00"])
         row = conn.execute(f"SELECT MAX({column}) FROM koinot_posts").fetchone()
         base = datetime.now()
         if row and row[0]:
