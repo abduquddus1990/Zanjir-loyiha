@@ -24,7 +24,7 @@ import time
 import sqlite3
 import subprocess
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta
 
 if sys.stdout.encoding != "utf-8":
     try:
@@ -189,24 +189,37 @@ class AdminBot:
         return "\n".join(out)
 
     def costs_text(self) -> str:
-        if not os.path.exists(LOG_PATH):
-            return "Jurnal fayli topilmadi."
+        usage_path = "data/gemini_usage.jsonl"
+        if not os.path.exists(usage_path):
+            return "Token jurnali hali yo'q (data/gemini_usage.jsonl birinchi Gemini chaqiruvidan keyin paydo bo'ladi)."
         today = datetime.now().strftime("%Y-%m-%d")
-        try:
-            analyze = int(subprocess.run(
-                ["grep", "-c", "Gemini videoni tahlil qilmoqda", LOG_PATH],
-                capture_output=True, text=True).stdout.strip() or "0")
-            errs_429 = int(subprocess.run(
-                ["grep", "-c", "429 RESOURCE_EXHAUSTED", LOG_PATH],
-                capture_output=True, text=True).stdout.strip() or "0")
-        except Exception as e:
-            return f"Hisoblab bo'lmadi: {e}"
+        week_ago = (datetime.now() - timedelta(days=7)).strftime("%Y-%m-%d")
+        totals = {"today": [0, 0, 0, 0], "week": [0, 0, 0, 0]}  # chaqiruv, prompt, output, thoughts
+        by_tag = {}
+        with open(usage_path, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                day = r.get("ts", "")[:10]
+                for key, ok in (("today", day == today), ("week", day >= week_ago)):
+                    if ok:
+                        t = totals[key]
+                        t[0] += 1; t[1] += r.get("prompt", 0); t[2] += r.get("output", 0); t[3] += r.get("thoughts", 0)
+                if day >= week_ago:
+                    by_tag[r.get("tag", "?")] = by_tag.get(r.get("tag", "?"), 0) + r.get("prompt", 0) + r.get("output", 0) + r.get("thoughts", 0)
+
+        def fmt(t):
+            return f"{t[0]} ta chaqiruv | kirish {t[1]:,} | chiqish {t[2]:,} | o'ylash {t[3]:,} token"
+
+        tags = "\n".join(f"  {k}: {v:,}" for k, v in sorted(by_tag.items(), key=lambda x: -x[1]))
         return (
-            f"<b>💰 Gemini chaqiruvlari (jurnal boshidan buyon)</b>\n\n"
-            f"Video tahlili (asosiy xarajat): {analyze} ta\n"
-            f"Bepul kvota chegarasiga urilgan urinishlar (pulga ta'sir qilmaydi): {errs_429} ta\n\n"
-            f"⚠️ Bu taxminiy hisob (jurnal yozuvlariga asoslangan), aniq $ summasi uchun: "
-            f"https://aistudio.google.com/usage"
+            f"<b>💰 Gemini tokenlari</b>\n\n"
+            f"Bugun: {fmt(totals['today'])}\n"
+            f"7 kun: {fmt(totals['week'])}\n\n"
+            f"7 kun, vazifa bo'yicha:\n{tags}\n\n"
+            f"Aniq $ summasi: https://aistudio.google.com/usage"
         )
 
     def errors_text(self, n: int = 8) -> str:

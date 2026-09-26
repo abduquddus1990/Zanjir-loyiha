@@ -237,7 +237,8 @@ FACT RULES (critical):
 - If unsure about anything, describe the action ("brilliant save", "shot from distance") instead of naming facts.
 """
         g = self._gemini()
-        data = g.json([g.video_part(raw_path), prompt], temperature=0.4)
+        cache = os.path.splitext(raw_path)[0] + ".analysis.json"
+        data = g.json([g.video_part(raw_path), prompt], temperature=0.4, cache_path=cache, tag="football_video")
         for key in ("english_title", "narration", "uzbek_caption"):
             if not data.get(key):
                 raise RuntimeError(f"Gemini javobida '{key}' yo'q (Fail-Safe)")
@@ -266,7 +267,7 @@ keep each item's "start" unchanged, keep club names in their real spelling. Fix 
 Return JSON: {{"ok": bool, "issues": ["..."], "english_title": "...", "narration": [{{"start": n, "text": "..."}}],
 "uzbek_title": "...", "uzbek_caption": "..."}}
 """
-        res = self._gemini().json([prompt], lite=True)
+        res = self._gemini().json([prompt], lite=True, tag="football_verify")
         if res.get("issues"):
             print(f"🛠 Faktcheker: {res['issues']}", flush=True)
         if res.get("narration"):

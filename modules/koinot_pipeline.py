@@ -141,7 +141,8 @@ Return JSON with keys: on_screen_text, spoken_summary, text_boxes, uz_literal, u
 en_headline, en_caption, confidence.
 """
         gemini = self._gemini_client()
-        data = gemini.json([gemini.video_part(video_path), prompt])
+        cache = os.path.splitext(video_path)[0] + ".analysis.json"
+        data = gemini.json([gemini.video_part(video_path), prompt], cache_path=cache, tag="koinot_video")
         for key in ("on_screen_text", "uz_headline", "uz_caption", "en_headline", "en_caption", "text_boxes"):
             if not data.get(key):
                 raise RuntimeError(f"Gemini javobida '{key}' yo'q (Fail-Safe)")
@@ -164,7 +165,7 @@ Check: (1) meaning matches the source, (2) no added facts, numbers, consequences
 (3) {grammar_rule}, (4) max 70 characters, no emojis.
 Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful corrected {lang_name} headline or empty"}}
 """
-        result = self._gemini_json([prompt], lite=True)
+        result = self._gemini_client().json([prompt], lite=True, tag=f"koinot_verify_{lang}")
         if result.get("ok"):
             return strip_emojis(analysis[key])
         fixed = strip_emojis(result.get("fixed_headline", ""))
