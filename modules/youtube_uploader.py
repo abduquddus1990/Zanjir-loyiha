@@ -81,7 +81,7 @@ class YouTubeUploader:
             tags = list(dict.fromkeys((tags or []) + ["koinot", "kosmos", "astronomiya", "fazo", "ilm", "koinotsari", "space"]))[:15]
             channel_links = (
                 f"\n\nBizni kuzatib boring / Follow us:\n"
-                f"📸 Instagram: https://instagram.com/koinot_sari\n"
+                f"📸 Instagram: https://instagram.com/koinotsari\n"
                 f"📺 YouTube: https://youtube.com/@koinot_sari\n\n"
                 f"#shorts #koinot #kosmos #astronomiya #fazo #ilm #koinotsari #uzbekistan"
             )

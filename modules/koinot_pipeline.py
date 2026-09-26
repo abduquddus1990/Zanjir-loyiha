@@ -111,7 +111,7 @@ class KoinotPipeline:
     def analyze_video(self, video_path: str, source_title: str = "") -> dict:
 
         prompt = f"""
-You are a meticulous science editor for the Uzbek astronomy channel @koinot_sari.
+You are a meticulous science editor for the Uzbek astronomy channel @koinotsari.
 The video is a vertical short made by ANOTHER creator. Its original title: "{source_title}".
 
 STEP 1 - Read the video, do not guess:
@@ -126,7 +126,7 @@ STEP 2 - Uzbek (Latin script) texts:
 - "uz_headline": the on-screen hook in Uzbek, max 70 characters, NO emojis. It must stay faithful to on_screen_text and
   what the video shows. Curiosity is fine; exaggeration, invented numbers, invented consequences or claims are forbidden.
 - "uz_caption": Instagram/Telegram description in natural Uzbek: 3-5 short paragraphs, accurate science facts only
-  (if unsure - omit), emojis allowed, ending with a question to the audience, then "👉 @koinot_sari" and
+  (if unsure - omit), emojis allowed, ending with a question to the audience, then "👉 @koinotsari" and
   "#koinot #kosmos #astronomiya #fazo #ilm #koinotsari".
 
 STEP 3 - English texts (for the sister YouTube channel @veritascosmica, same source, do NOT skip):
@@ -246,7 +246,7 @@ Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful 
         return lines
 
     def create_overlay(self, path: str, headline: str, top_cover: int, bottom_cover: int,
-                        brand_name: str = "Koinot Sari", brand_handle: str = "@koinot_sari",
+                        brand_name: str = "Koinot Sari", brand_handle: str = "@koinotsari",
                         badge_path: str = "") -> None:
         badge_path = badge_path or self.badge_path
         img = Image.new("RGBA", (CANVAS_W, CANVAS_H), (0, 0, 0, 0))

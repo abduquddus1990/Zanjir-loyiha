@@ -25,7 +25,7 @@ class InstagramDirectUploader:
         if account_key == "koinot_instagram":
             acc = self.config.get("koinot_instagram", {})
             self.session_file = os.path.join(base_dir, acc.get("session_file", "koinot_instagram_session.json"))
-            self.username = acc.get("username", "koinot_sari")
+            self.username = acc.get("username", "koinotsari")
             self.password = acc.get("password", "")
             self.sessionid = acc.get("sessionid", "")
         elif account_key == "history_instagram":
