@@ -95,7 +95,10 @@ class GeminiClient:
                     last_err = e
                     print(f"⚠️ Gemini ({model}, {attempt + 1}/3): {str(e)[:120]}", flush=True)
                     if cfg.thinking_config and "thinking" in str(e).lower() and "INVALID_ARGUMENT" in str(e):
-                        cfg = config.model_copy(update={"thinking_config": None})  # model thinking_level'ni qo'llamaydi
+                        # MINIMAL'ni qo'llamaydigan model uchun LOW, u ham bo'lmasa - standart sozlama
+                        fallback = (types.ThinkingConfig(thinking_level="LOW")
+                                    if cfg.thinking_config.thinking_level == types.ThinkingLevel.MINIMAL else None)
+                        cfg = config.model_copy(update={"thinking_config": fallback})
                         continue
                     if not any(m in str(e) for m in TRANSIENT_MARKERS):
                         break
