@@ -311,7 +311,9 @@ Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful 
         """Berilgan ustunda navbatdagi bo'sh slotni topadi (mavjud yozuvlar orasidagi eng kattasidan keyin)."""
         config_key = "veritas_schedule" if column == "veritas_scheduled_for" else "koinot_schedule"
         slots = self.config.get(config_key, ["07:00", "19:00"])
-        row = conn.execute(f"SELECT MAX({column}) FROM koinot_posts").fetchone()
+        # Rad etilgan (masalan, takror deb chetlatilgan) yozuvlar slotni band qilmaydi, aks holda navbatda teshik qoladi.
+        where = " WHERE status != 'rejected'" if column == "scheduled_for" else ""
+        row = conn.execute(f"SELECT MAX({column}) FROM koinot_posts{where}").fetchone()
         base = datetime.now()
         if row and row[0]:
             base = max(base, datetime.strptime(row[0], "%Y-%m-%d %H:%M:%S"))
