@@ -1,16 +1,16 @@
-"""Rus tilidagi kosmik Instagram karusellarini o'zbekchaga o'girib, musiqali Reel slayd-shouga aylantiradi.
+"""Rus tilidagi kosmik Instagram karusellarini o'zbekchaga o'girib, @koinotsari'ga karusel qilib joylaydi.
 
 Jarayon:
-  1. Post rasmlari, asl musiqasi va izohi yuklab olinadi (instagrapi sessiyasi orqali).
+  1. Post rasmlari, izohi va biriktirilgan musiqa treki ma'lumotlari olinadi (instagrapi sessiyasi orqali).
   2. Gemini barcha rasmlarni bitta chaqiruvda o'qiydi: matn bloklari joyi, ruscha matn, o'zbekcha tarjima.
   3. Ruscha matn rasmdan o'chiriladi (inpaint) va o'rniga o'xshash shriftda o'zbekchasi yoziladi.
-  4. Rasmlar karuseldagidek chapga surilib almashadigan 1080x1920 videoga yig'iladi,
-     asl musiqa butun video davomida uzilmay chaladi.
+  4. Rasmlar asl o'lchamida Instagram karuseli (albom) sifatida joylanadi va unga manbadagi o'sha
+     musiqa treki Instagram'ning o'z musiqasi sifatida biriktiriladi - xuddi asl postdagidek.
 
 Ishlatish:
   python -m modules.space_carousel prepare https://www.instagram.com/p/XXXX/ ...   # navbatga qo'shish
   python -m modules.space_carousel render XXXX                                      # bitta postni tayyorlash
-  python -m modules.space_carousel publish-next                                     # navbatdagisini @koinot_sari'ga
+  python -m modules.space_carousel publish-next                                     # navbatdagisini @koinotsari'ga
 """
 import os
 import re
@@ -18,8 +18,8 @@ import sys
 import json
 import sqlite3
 import argparse
-import subprocess
 from datetime import datetime
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -28,20 +28,15 @@ from PIL import Image, ImageDraw, ImageFont
 if __package__ in (None, ""):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from modules.platform_paths import ensure_ffmpeg
-
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FONTS_DIR = os.path.join(BASE_DIR, "assets", "fonts")
 SERIF_FONT = os.path.join(FONTS_DIR, "PT_Serif-Web-Regular.ttf")
 SERIF_BOLD_FONT = os.path.join(FONTS_DIR, "PT_Serif-Web-Bold.ttf")
 SANS_FONT = os.path.join(FONTS_DIR, "Inter.ttf")  # variable font: Regular/Medium/SemiBold/Bold
-CANVAS_W, CANVAS_H = 1080, 1920
-FPS = 30
-TRANSITION = 0.6  # soniya, slayd almashish (karusel "swipe")
-BRAND_HANDLE = "@koinot_sari"
+BRAND_HANDLE = "@koinotsari"
 
 SLIDE_PROMPT = """
-You are an editor for the Uzbek astronomy Instagram page @koinot_sari. These {n} images are the slides of one
+You are an editor for the Uzbek astronomy Instagram page {handle}. These {n} images are the slides of one
 Russian-language Instagram carousel, in order (slide 1 = first image). Post caption (Russian): {caption}
 
 For EVERY slide return every block of overlaid text (not text that is part of a photo, e.g. a label on a spacecraft).
@@ -55,7 +50,7 @@ For each block give:
 - "uz": natural Uzbek (Latin script) translation, faithful, same facts and numbers, no emojis. Keep it about as
   short as the Russian. Use the ‘ character in o‘ and g‘. For "handle" blocks "uz" is "".
 Set "is_cta": true for a slide whose text only invites people to follow the page (usually the last one). For such a
-slide write "uz" as an invitation to follow @koinot_sari instead of the source page, e.g.
+slide write "uz" as an invitation to follow {handle} instead of the source page, e.g.
 "Koinot va astronomiyani sevsangiz — bu sahifa siz uchun".
 
 Also return "uz_caption": the post caption translated into natural Uzbek (Latin script), faithful, 2-4 short
@@ -108,7 +103,7 @@ class SpaceCarousel:
                     code TEXT PRIMARY KEY,
                     url TEXT,
                     source_user TEXT,
-                    video_path TEXT,
+                    slides TEXT,                     -- JSON: tayyor rasmlar yo'llari
                     caption TEXT,
                     status TEXT DEFAULT 'pending',   -- pending | ready | posted | failed
                     error TEXT,
@@ -116,6 +111,8 @@ class SpaceCarousel:
                     ig_media_id TEXT,
                     posted_at TEXT
                 )""")
+            if "slides" not in {r[1] for r in conn.execute("PRAGMA table_info(carousel_posts)")}:
+                conn.execute("ALTER TABLE carousel_posts ADD COLUMN slides TEXT")
 
     # ------------------------------------------------------------------ yuklab olish
     @staticmethod
@@ -157,25 +154,28 @@ class SpaceCarousel:
                 f.write(requests.get(url, timeout=60).content)
             slides.append(os.path.basename(path))
 
-        music = (raw.get("music_metadata") or {}).get("music_info") or {}
+        # Musiqa fayl sifatida emas, Instagram treki sifatida biriktiriladi - shuning uchun faqat ID'lar kerak
+        music_meta = raw.get("music_metadata") or {}
+        music = music_meta.get("music_info") or {}
         asset = music.get("music_asset_info") or {}
-        audio_url = asset.get("progressive_download_url")
-        if not audio_url:
-            sound = (raw.get("music_metadata") or {}).get("original_sound_info") or {}
-            audio_url = sound.get("progressive_download_url")
-        if not audio_url:
-            raise RuntimeError(f"{code}: postda musiqa topilmadi")
-        with open(os.path.join(post_dir, "music.m4a"), "wb") as f:
-            f.write(requests.get(audio_url, timeout=120).content)
+        consumption = music.get("music_consumption_info") or {}
+        if not asset.get("audio_asset_id") or not asset.get("audio_cluster_id"):
+            raise RuntimeError(f"{code}: postga Instagram musiqasi biriktirilmagan")
 
         meta = {
             "code": code,
             "source_user": raw["user"]["username"],
             "caption": (raw.get("caption") or {}).get("text", ""),
             "slides": slides,
-            "music_title": asset.get("title"),
-            "music_artist": asset.get("display_artist"),
-            "music_start_ms": (music.get("music_consumption_info") or {}).get("audio_asset_start_time_in_ms") or 0,
+            "track": {
+                "audio_asset_id": asset["audio_asset_id"],
+                "audio_cluster_id": asset["audio_cluster_id"],
+                "title": asset.get("title") or "",
+                "display_artist": asset.get("display_artist") or "",
+                "music_canonical_id": music_meta.get("music_canonical_id"),
+            },
+            "music_start_ms": consumption.get("audio_asset_start_time_in_ms") or 0,
+            "music_overlap_ms": consumption.get("overlap_duration_in_ms") or 30000,
         }
         with open(meta_path, "w", encoding="utf-8") as f:
             json.dump(meta, f, ensure_ascii=False, indent=1)
@@ -315,65 +315,32 @@ class SpaceCarousel:
             draw.text(pos, BRAND_HANDLE, font=font, fill=(255, 255, 255, 190), anchor="ra")
         Image.alpha_composite(pil, text_layer).convert("RGB").save(out, quality=95)
 
-    # ------------------------------------------------------------------ video
-    @staticmethod
-    def slide_duration(slide: dict) -> float:
-        words = sum(len(uz_text(b.get("uz")).split()) for b in slide.get("blocks") or [])
-        return float(min(9.0, max(4.0, 2.5 + words * 0.3)))
-
-    def render_video(self, slide_paths: list, durations: list, music: str, music_start: float, out: str) -> float:
-        ensure_ffmpeg()
-        total = sum(durations) - TRANSITION * (len(durations) - 1)
-        args = ["ffmpeg", "-y"]
-        for path, dur in zip(slide_paths, durations):
-            args += ["-loop", "1", "-t", f"{dur:.2f}", "-i", path]
-        args += ["-ss", f"{music_start:.2f}", "-i", music]
-
-        chains = []
-        for i in range(len(slide_paths)):
-            chains.append(
-                f"[{i}:v]scale={CANVAS_W}:{CANVAS_H}:force_original_aspect_ratio=decrease,"
-                f"pad={CANVAS_W}:{CANVAS_H}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps={FPS},format=yuv420p[s{i}]")
-        last, offset = "s0", 0.0
-        for i in range(1, len(slide_paths)):
-            offset += durations[i - 1] - TRANSITION
-            chains.append(f"[{last}][s{i}]xfade=transition=slideleft:duration={TRANSITION}:offset={offset:.2f}[x{i}]")
-            last = f"x{i}"
-        n = len(slide_paths)
-        chains.append(f"[{n}:a]atrim=0:{total:.2f},asetpts=PTS-STARTPTS,afade=t=in:d=0.5,"
-                      f"afade=t=out:st={max(0.0, total - 2.0):.2f}:d=2[a]")
-        args += ["-filter_complex", ";".join(chains), "-map", f"[{last}]", "-map", "[a]",
-                 "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-r", str(FPS),
-                 "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-t", f"{total:.2f}", "-movflags", "+faststart", out]
-        subprocess.run(args, check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        return total
-
     # ------------------------------------------------------------------ to'liq jarayon
     def build(self, code: str) -> dict:
         post_dir = self.fetch(code)
         meta = json.load(open(os.path.join(post_dir, "meta.json"), encoding="utf-8"))
+        if "track" not in meta:
+            raise RuntimeError(f"{code}: meta.json eski formatda - papkani o'chirib qayta yuklang")
         analysis = self.analyze(post_dir, meta)
+        # Eski keshlangan javoblarda xato handle (@koinot_sari) bo'lishi mumkin - Instagram nomi @koinotsari
+        analysis = json.loads(json.dumps(analysis, ensure_ascii=False).replace("@koinot_sari", BRAND_HANDLE))
         out_dir = os.path.join(self.output_dir, code)
         os.makedirs(out_dir, exist_ok=True)
-        slide_paths, durations = [], []
+        slide_paths = []
         for name, slide in zip(meta["slides"], analysis["slides"]):
             out = os.path.join(out_dir, name)
             self.localize_slide(os.path.join(post_dir, name), slide, out)
             slide_paths.append(out)
-            durations.append(self.slide_duration(slide))
-        video = os.path.join(out_dir, f"koinot_carousel_{code}.mp4")
-        total = self.render_video(slide_paths, durations, os.path.join(post_dir, "music.m4a"),
-                                  meta.get("music_start_ms", 0) / 1000, video)
         caption = analysis["uz_caption"].strip()
-        print(f"🎬 {code}: {len(slide_paths)} slayd, {total:.0f}s -> {video}", flush=True)
+        print(f"🖼 {code}: {len(slide_paths)} slayd tayyor -> {out_dir}", flush=True)
         with sqlite3.connect(self.db_path) as conn:
-            conn.execute("""INSERT INTO carousel_posts (code, source_user, video_path, caption, status)
+            conn.execute("""INSERT INTO carousel_posts (code, source_user, slides, caption, status)
                             VALUES (?, ?, ?, ?, 'ready')
-                            ON CONFLICT(code) DO UPDATE SET video_path = excluded.video_path,
+                            ON CONFLICT(code) DO UPDATE SET slides = excluded.slides,
                               caption = excluded.caption, source_user = excluded.source_user, status = 'ready'
                             WHERE carousel_posts.status != 'posted'""",
-                         (code, meta["source_user"], video, caption))
-        return {"code": code, "video_path": video, "caption": caption, "slides": slide_paths}
+                         (code, meta["source_user"], json.dumps(slide_paths), caption))
+        return {"code": code, "slides": slide_paths, "caption": caption}
 
     def enqueue(self, urls: list) -> int:
         added = 0
@@ -385,25 +352,29 @@ class SpaceCarousel:
         return added
 
     def publish(self, code: str) -> str:
-        from modules.instagram_direct_uploader import InstagramDirectUploader
-
+        """Karuselni manbadagi musiqa treki bilan @koinotsari'ga joylaydi. Musiqasiz joylanmaydi."""
         with sqlite3.connect(self.db_path) as conn:
-            row = conn.execute("SELECT video_path, caption, status FROM carousel_posts WHERE code = ?",
+            row = conn.execute("SELECT slides, caption, status FROM carousel_posts WHERE code = ?",
                                (code,)).fetchone()
         if not row or row[2] != "ready":
             raise RuntimeError(f"{code} nashrga tayyor emas (holat: {row[2] if row else 'yo`q'})")
-        uploader = InstagramDirectUploader(config_path=os.path.join(self.base_dir, "config.json"),
-                                           account_key="koinot_instagram")
-        media_id = uploader.upload_reel(row[0], row[1])
+        meta = json.load(open(os.path.join(self.downloads_dir, code, "meta.json"), encoding="utf-8"))
+        media = self._client().album_upload_with_music(
+            [Path(p) for p in json.loads(row[0])], row[1], track=meta["track"],
+            audio_asset_start_time=int(meta.get("music_start_ms") or 0),
+            overlap_duration=int(meta.get("music_overlap_ms") or 30000),
+        )
+        media_id = str(getattr(media, "id", "") or getattr(media, "pk", "") or "")
         if not media_id:
-            raise RuntimeError("upload_reel natija qaytarmadi")
+            raise RuntimeError("album_upload_with_music natija qaytarmadi")
+        print(f"🎉 Karusel joylandi: https://www.instagram.com/p/{getattr(media, 'code', '')}/", flush=True)
         with sqlite3.connect(self.db_path) as conn:
             conn.execute("UPDATE carousel_posts SET status = 'posted', ig_media_id = ?, posted_at = ? WHERE code = ?",
-                         (str(media_id), datetime.now().strftime("%Y-%m-%d %H:%M:%S"), code))
-        return str(media_id)
+                         (media_id, datetime.now().strftime("%Y-%m-%d %H:%M:%S"), code))
+        return media_id
 
     def publish_next(self) -> str | None:
-        """Navbatdagi eng eski postni tayyorlab @koinot_sari'ga joylaydi. Xato bo'lsa keyingisiga o'tadi."""
+        """Navbatdagi eng eski postni tayyorlab @koinotsari'ga joylaydi. Xato bo'lsa keyingisiga o'tadi."""
         with sqlite3.connect(self.db_path) as conn:
             codes = [r[0] for r in conn.execute(
                 "SELECT code FROM carousel_posts WHERE status IN ('pending', 'ready') ORDER BY added_at, rowid")]
@@ -420,7 +391,7 @@ class SpaceCarousel:
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Kosmik karusel -> o'zbekcha musiqali Reel")
+    ap = argparse.ArgumentParser(description="Kosmik karusel -> o'zbekcha musiqali karusel")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("prepare")
     p.add_argument("urls", nargs="+")
