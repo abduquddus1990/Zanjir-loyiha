@@ -1,11 +1,11 @@
 """Rus tilidagi kosmik Instagram karusellarini o'zbekchaga o'girib, @koinotsari'ga karusel qilib joylaydi.
 
 Jarayon:
-  1. Post rasmlari, izohi va biriktirilgan musiqa treki ma'lumotlari olinadi (instagrapi sessiyasi orqali).
+  1. Post rasmlari, izohi va musiqa treki ma'lumotlari olinadi (instagrapi sessiyasi orqali).
   2. Gemini barcha rasmlarni bitta chaqiruvda o'qiydi: matn bloklari joyi, ruscha matn, o'zbekcha tarjima.
   3. Ruscha matn rasmdan o'chiriladi (inpaint) va o'rniga o'xshash shriftda o'zbekchasi yoziladi.
-  4. Rasmlar asl o'lchamida Instagram karuseli (albom) sifatida joylanadi va unga manbadagi o'sha
-     musiqa treki Instagram'ning o'z musiqasi sifatida biriktiriladi - xuddi asl postdagidek.
+  4. Rasmlar asl o'lchamida Instagram karuseli (albom) sifatida musiqasiz joylanadi: karuselga musiqa
+     biriktirish so'rovi akkauntni tizimdan chiqarib yuborgani uchun. Trek ma'lumoti meta.json'da qoladi.
 
 Ishlatish:
   python -m modules.space_carousel prepare https://www.instagram.com/p/XXXX/ ...   # navbatga qo'shish
@@ -159,8 +159,6 @@ class SpaceCarousel:
         music = music_meta.get("music_info") or {}
         asset = music.get("music_asset_info") or {}
         consumption = music.get("music_consumption_info") or {}
-        if not asset.get("audio_asset_id") or not asset.get("audio_cluster_id"):
-            raise RuntimeError(f"{code}: postga Instagram musiqasi biriktirilmagan")
 
         meta = {
             "code": code,
@@ -319,8 +317,6 @@ class SpaceCarousel:
     def build(self, code: str) -> dict:
         post_dir = self.fetch(code)
         meta = json.load(open(os.path.join(post_dir, "meta.json"), encoding="utf-8"))
-        if "track" not in meta:
-            raise RuntimeError(f"{code}: meta.json eski formatda - papkani o'chirib qayta yuklang")
         analysis = self.analyze(post_dir, meta)
         # Eski keshlangan javoblarda xato handle (@koinot_sari) bo'lishi mumkin - Instagram nomi @koinotsari
         analysis = json.loads(json.dumps(analysis, ensure_ascii=False).replace("@koinot_sari", BRAND_HANDLE))
@@ -359,11 +355,9 @@ class SpaceCarousel:
         if not row or row[2] != "ready":
             raise RuntimeError(f"{code} nashrga tayyor emas (holat: {row[2] if row else 'yo`q'})")
         meta = json.load(open(os.path.join(self.downloads_dir, code, "meta.json"), encoding="utf-8"))
-        media = self._client().album_upload_with_music(
-            [Path(p) for p in json.loads(row[0])], row[1], track=meta["track"],
-            audio_asset_start_time=int(meta.get("music_start_ms") or 0),
-            overlap_duration=int(meta.get("music_overlap_ms") or 30000),
-        )
+        # Musiqasiz: album_upload_with_music ishlatadigan musiqa brauzeri so'rovidan keyin Instagram
+        # akkauntni ikki marta tizimdan chiqarib yubordi (logout_reason 8), shuning uchun oddiy albom.
+        media = self._client().album_upload([Path(p) for p in json.loads(row[0])], row[1])
         media_id = str(getattr(media, "id", "") or getattr(media, "pk", "") or "")
         if not media_id:
             raise RuntimeError("album_upload_with_music natija qaytarmadi")
@@ -374,19 +368,24 @@ class SpaceCarousel:
         return media_id
 
     def publish_next(self) -> str | None:
-        """Navbatdagi eng eski postni tayyorlab @koinotsari'ga joylaydi. Xato bo'lsa keyingisiga o'tadi."""
+        """Navbatdagi eng eski postni tayyorlab @koinotsari'ga joylaydi.
+
+        Tayyorlashda xato bo'lgan post 'failed' qilinib keyingisiga o'tiladi. Yuklash xatosi (tarmoq, sessiya)
+        esa yuqoriga uzatiladi - post navbatda qoladi va scheduler seansni keyinroq qayta uradi.
+        Navbat bo'sh bo'lsa None qaytaradi."""
         with sqlite3.connect(self.db_path) as conn:
             codes = [r[0] for r in conn.execute(
                 "SELECT code FROM carousel_posts WHERE status IN ('pending', 'ready') ORDER BY added_at, rowid")]
         for code in codes[:3]:
             try:
                 self.build(code)
-                return self.publish(code)
             except Exception as e:
-                print(f"⚠️ Karusel {code} o'tkazib yuborildi: {e}", flush=True)
+                print(f"⚠️ Karusel {code} tayyorlanmadi, o'tkazib yuborildi: {e}", flush=True)
                 with sqlite3.connect(self.db_path) as conn:
                     conn.execute("UPDATE carousel_posts SET status = 'failed', error = ? WHERE code = ?",
                                  (str(e)[:500], code))
+                continue
+            return self.publish(code)
         return None
 
 

@@ -12,6 +12,7 @@ CONTROLS_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__f
 DEFAULTS = {
     "koinot_instagram_enabled": True,
     "koinot_youtube_enabled": True,
+    "koinot_carousel_enabled": True,
     "veritas_youtube_enabled": True,
     "retrofootball_enabled": True,
     "retrofootball_youtube_enabled": True,

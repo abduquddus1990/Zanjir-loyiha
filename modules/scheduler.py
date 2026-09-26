@@ -106,6 +106,11 @@ class DailyScheduler:
             if now_time >= v_slot:
                 self.executed_slots_today.add(f"{self.current_day_str}_veritas_{v_slot}")
 
+        self.carousel_schedule = self.config.get("koinot_carousel_schedule", ["12:00"])
+        for c_slot in self.carousel_schedule:
+            if now_time >= c_slot:
+                self.executed_slots_today.add(f"{self.current_day_str}_carousel_{c_slot}")
+
     def _load_config(self) -> dict:
         if os.path.exists(self.config_path):
             with open(self.config_path, "r", encoding="utf-8") as f:
@@ -521,6 +526,24 @@ class DailyScheduler:
                 print(f"⚠️ @veritascosmica YouTube yuklashda xatolik: {e}", flush=True)
         return False
 
+    def publish_koinot_carousel(self) -> bool:
+        """Navbatdagi kosmik karuselni @koinotsari'ga joylaydi. Joylansa yoki navbat bo'sh bo'lsa True."""
+        if not read_controls().get("koinot_carousel_enabled", True):
+            print("⏸ koinot_carousel_enabled=false (Telegram bot orqali pauza qilingan), o'tkazib yuborildi.", flush=True)
+            return True
+        from modules.space_carousel import SpaceCarousel
+
+        try:
+            media_id = SpaceCarousel(base_dir=self.base_dir).publish_next()
+        except Exception as e:
+            print(f"⚠️ @koinotsari karusel yuklash xatoligi: {e}", flush=True)
+            return False
+        if media_id:
+            self._notify_admin(f"🖼 @koinotsari karusel joylandi (Media ID: {media_id})")
+        else:
+            print("ℹ️ @koinotsari karusel navbati bo'sh.", flush=True)
+        return True
+
     def _notify_admin(self, text: str) -> None:
         """Adminga (telegram_chat_id) oddiy matnli xabar yuboradi; xato bo'lsa jarayonni to'xtatmaydi."""
         try:
@@ -630,6 +653,13 @@ class DailyScheduler:
                     except Exception as e:
                         print(f"⚠️ @veritascosmica YouTube yuklash xatoligi: {e}", flush=True)
                     self._slot_result(v_slot_key, bool(ok_veritas))
+
+            # 6. @koinotsari tarjima qilingan kosmik karusellar (har kuni 12:00)
+            for c_slot in self.carousel_schedule:
+                c_slot_key = f"{today_str}_carousel_{c_slot}"
+                if time_str >= c_slot and self._slot_ready(c_slot_key):
+                    print(f"\n🖼 [Avto-Trigger] @koinotsari karusel {c_slot} seansi vaqti keldi!", flush=True)
+                    self._slot_result(c_slot_key, self.publish_koinot_carousel())
 
             time.sleep(30)
 

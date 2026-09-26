@@ -65,6 +65,7 @@ LOG_PATH = "logs/scheduler.log"
 CHANNEL_ENABLE_KEY = {
     "koinot_ig": "koinot_instagram_enabled",
     "koinot_yt": "koinot_youtube_enabled",
+    "carousel": "koinot_carousel_enabled",
     "veritas": "veritas_youtube_enabled",
     "football": "retrofootball_enabled",
     "football_yt": "retrofootball_youtube_enabled",
@@ -152,6 +153,12 @@ class AdminBot:
             lines.append(f"\n🪐 <b>veritas</b> ({flag('veritas_youtube_enabled')})\nNavbatda: {v_pending} | Keyingi: {v_next or '-'}")
         else:
             lines.append("\n⚠️ koinot_queue.db topilmadi")
+
+        carousel_db = "data/space_carousel.db"
+        if os.path.exists(carousel_db):
+            with sqlite3.connect(carousel_db) as conn:
+                left = conn.execute("SELECT COUNT(*) FROM carousel_posts WHERE status IN ('pending', 'ready')").fetchone()[0]
+            lines.append(f"\n🖼 <b>carousel</b> ({flag('koinot_carousel_enabled')})\nNavbatda: {left} | Har kuni 12:00")
 
         if os.path.exists(FOOTBALL_DB):
             with sqlite3.connect(FOOTBALL_DB) as conn:
