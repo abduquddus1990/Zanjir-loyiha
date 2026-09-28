@@ -189,6 +189,12 @@ class DailyScheduler:
                         print(f"⚠️ Video tayyorlash xatoligi: {e}", flush=True)
                         if "Gemini javob bermadi" in str(e):
                             break
+                if not added:
+                    self._alert_once(
+                        "low_retro",
+                        f"⚠️ @retrofootball (ReF): navbatda {available} ta video qoldi, manba kanallardan yangi video "
+                        f"qo'shilmadi ({len(shorts)} ta nomzod topildi).\n"
+                        f"Manbalar tugagan bo'lishi mumkin - clean_football manba kanallariga yangisini qo'shing.")
         except Exception as e:
             print(f"⚠️ ensure_clean_video_queue xatoligi: {e}", flush=True)
 
@@ -209,6 +215,7 @@ class DailyScheduler:
                         (added,)).fetchall()
                 for path, title, slot in rows:
                     self._send_admin_preview(path, f"🪐 Koinot Sari navbatiga qo'shildi\n\n📌 {title}\n🗓 {slot}")
+            self.check_source_stock(added)
         except Exception as e:
             print(f"⚠️ Koinot navbatini to'ldirish xatoligi: {e}", flush=True)
 
@@ -368,6 +375,8 @@ class DailyScheduler:
 
             if not published:
                 print("⚠️ Seansda hech narsa nashr etilmadi!", flush=True)
+            if not used:  # birorta platforma uchun video topilmadi - xato emas, navbat bo'sh
+                self._alert_once("empty_retro", f"🚫 @retrofootball (ReF): {slot_name} slotida hech bir tarmoq uchun video yo'q - navbat tugadi.")
 
         print(f"🎉 [{slot_name}] Seans yakunlandi ({published} ta tarmoq)\n", flush=True)
         return published
@@ -398,6 +407,7 @@ class DailyScheduler:
             row = c.fetchone()
             if not row:
                 print("ℹ️ @koinot_sari uchun navbatda yangi video yo'q.", flush=True)
+                self._alert_once("empty_instagram", f"🚫 @koinotsari Instagram: {slot_name} slotida joylash uchun video yo'q - navbat tugadi.")
                 return True
 
             post = dict(row)
@@ -458,6 +468,7 @@ class DailyScheduler:
             row = c.fetchone()
             if not row:
                 print("ℹ️ @koinot_sari uchun YouTube navbatida video yo'q.", flush=True)
+                self._alert_once("empty_youtube", f"🚫 Koinot YouTube: {slot_name} slotida joylash uchun video yo'q - navbat tugadi.")
                 return True
 
             post = dict(row)
@@ -509,6 +520,7 @@ class DailyScheduler:
             row = c.fetchone()
             if not row:
                 print("ℹ️ @veritascosmica uchun YouTube navbatida video yo'q.", flush=True)
+                self._alert_once("empty_veritas", f"🚫 @veritascosmica YouTube: {slot_name} slotida joylash uchun video yo'q - navbat tugadi.")
                 return True
 
             post = dict(row)
@@ -568,6 +580,55 @@ class DailyScheduler:
                            data={"chat_id": chat_id, "text": text}, timeout=15)
         except Exception as e:
             print(f"⚠️ Admin xabari yuborilmadi: {e}", flush=True)
+
+    def _alert_once(self, key: str, text: str) -> None:
+        """Adminga ogohlantirish yuboradi, lekin bitta kalit bo'yicha kuniga ko'pi bilan bir marta
+        (holat data/alert_state.json da saqlanadi - scheduler qayta ishga tushsa ham takrorlanmaydi)."""
+        path = os.path.join(self.base_dir, "data", "alert_state.json")
+        today = datetime.now().strftime("%Y-%m-%d")
+        try:
+            state = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
+        except Exception:
+            state = {}
+        if state.get(key) == today:
+            return
+        self._notify_admin(text)
+        state[key] = today
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(state, f, ensure_ascii=False, indent=1)
+        except OSError as e:
+            print(f"⚠️ alert_state saqlanmadi: {e}", flush=True)
+
+    def _koinot_counts(self) -> dict:
+        """Koinot bazasidagi har bir platforma uchun hali joylanmagan videolar soni."""
+        with sqlite3.connect(self.koinot_db_path, timeout=30.0) as conn:
+            one = lambda q: conn.execute(q).fetchone()[0]
+            return {
+                "instagram": one("SELECT COUNT(*) FROM koinot_posts WHERE status = 'queued'"),
+                "youtube": one("""SELECT COUNT(*) FROM koinot_posts WHERE (youtube_status = 'pending' OR youtube_status IS NULL)
+                                  AND status IN ('queued', 'posted') AND video_path != ''"""),
+                "veritas": one("""SELECT COUNT(*) FROM koinot_posts WHERE veritas_status = 'pending'
+                                  AND veritas_video_path IS NOT NULL AND veritas_video_path != ''"""),
+            }
+
+    def check_source_stock(self, koinot_added: int) -> None:
+        """Navbat kamayib, manbalardan yangi video qo'shilmagan bo'lsa adminni oldindan ogohlantiradi."""
+        if koinot_added:
+            return
+        try:
+            counts = self._koinot_counts()
+        except Exception as e:
+            print(f"⚠️ Koinot navbatini sanab bo'lmadi: {e}", flush=True)
+            return
+        names = {"instagram": "@koinotsari Instagram", "youtube": "Koinot YouTube", "veritas": "@veritascosmica YouTube"}
+        for platform, left in counts.items():
+            if left < 4:
+                self._alert_once(
+                    f"low_{platform}",
+                    f"⚠️ {names[platform]}: navbatda {left} ta video qoldi (~{left / 2:.1f} kunlik), "
+                    f"manba kanallardan yangi video qo'shilmadi.\n"
+                    f"Manbalar tugagan bo'lishi mumkin - config.json dagi koinot_sources ga yangi kanal qo'shing.")
 
     def _send_admin_video(self, video_path: str, title_text: str, caption: str) -> bool:
         """Videoni va (nusxalash qulay bo'lishi uchun alohida xabarda) izohni adminga yuboradi."""
