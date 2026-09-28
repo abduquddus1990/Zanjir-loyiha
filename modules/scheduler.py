@@ -376,7 +376,10 @@ class DailyScheduler:
         """Koinot Sari uchun navbatdagi kosmik videoni Instagram Reels'ga joylaydi.
         Nashr etilsa yoki navbat bo'sh bo'lsa True; tarmoq/yuklash xatosida False (seans qayta uriniladi)."""
         print(f"\n🌌 [{slot_name} Seansi] @koinot_sari Instagram Reels tekshirilmoqda...", flush=True)
-        if not read_controls().get("koinot_instagram_enabled", True):
+        # Qo'lda rejim: Instagram avtomatik login'ni bloklaganda video va izoh adminga (@YoutubeZanjirBot)
+        # yuboriladi, admin telefondan o'zi joylaydi.
+        manual = read_controls().get("koinot_instagram_manual", False)
+        if not manual and not read_controls().get("koinot_instagram_enabled", True):
             print("⏸ koinot_instagram_enabled=false (Telegram bot orqali pauza qilingan), o'tkazib yuborildi.", flush=True)
             return True
         if not os.path.exists(self.koinot_db_path):
@@ -405,6 +408,15 @@ class DailyScheduler:
             if not os.path.exists(video_path):
                 print(f"⚠️ Video fayli topilmadi: {video_path}", flush=True)
                 return False
+
+            if manual:
+                if not self._send_admin_video(video_path, f"📲 @koinotsari uchun qo‘lda joylash:\n📌 {title}", caption):
+                    return False
+                c.execute("UPDATE koinot_posts SET status = 'posted', uploaded_at = CURRENT_TIMESTAMP WHERE id = ?",
+                          (post["id"],))
+                conn.commit()
+                print(f"📲 @koinotsari videosi qo'lda joylash uchun adminga yuborildi: {title}", flush=True)
+                return True
 
             print(f"🚀 [Instagram @koinot_sari] Reels yuklanmoqda: {title}...", flush=True)
             try:
@@ -556,6 +568,26 @@ class DailyScheduler:
                            data={"chat_id": chat_id, "text": text}, timeout=15)
         except Exception as e:
             print(f"⚠️ Admin xabari yuborilmadi: {e}", flush=True)
+
+    def _send_admin_video(self, video_path: str, title_text: str, caption: str) -> bool:
+        """Videoni va (nusxalash qulay bo'lishi uchun alohida xabarda) izohni adminga yuboradi."""
+        try:
+            import requests
+            token = self.config.get("telegram_bot_token")
+            chat_id = self.config.get("telegram_chat_id")
+            with open(video_path, "rb") as f:
+                r = requests.post(f"https://api.telegram.org/bot{token}/sendVideo",
+                                  data={"chat_id": chat_id, "caption": title_text, "supports_streaming": "true"},
+                                  files={"video": f}, timeout=180).json()
+            if not r.get("ok"):
+                print(f"⚠️ Adminga video yuborilmadi: {r.get('description')}", flush=True)
+                return False
+            requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
+                          data={"chat_id": chat_id, "text": caption}, timeout=30)
+            return True
+        except Exception as e:
+            print(f"⚠️ Adminga video yuborilmadi: {e}", flush=True)
+            return False
 
     def _acquire_single_instance_lock(self):
         """Ikkinchi scheduler nusxasi ishga tushsa, bir slotda 2 marta post chiqmasligi uchun darhol to'xtaydi."""

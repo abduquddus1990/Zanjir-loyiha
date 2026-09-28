@@ -11,6 +11,7 @@ CONTROLS_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__f
 
 DEFAULTS = {
     "koinot_instagram_enabled": True,
+    "koinot_instagram_manual": False,  # True: video adminga yuboriladi, admin qo'lda joylaydi
     "koinot_youtube_enabled": True,
     "koinot_carousel_enabled": True,
     "veritas_youtube_enabled": True,

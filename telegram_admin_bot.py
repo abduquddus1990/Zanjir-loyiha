@@ -64,6 +64,7 @@ LOG_PATH = "logs/scheduler.log"
 
 CHANNEL_ENABLE_KEY = {
     "koinot_ig": "koinot_instagram_enabled",
+    "koinot_manual": "koinot_instagram_manual",
     "koinot_yt": "koinot_youtube_enabled",
     "carousel": "koinot_carousel_enabled",
     "veritas": "veritas_youtube_enabled",
