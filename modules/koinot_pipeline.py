@@ -102,7 +102,7 @@ class KoinotPipeline:
         return self._ig
 
     def _fetch_instagram(self, username: str, limit: int) -> list[dict]:
-        """Sahifaning butun reel tarixi (koinot_ig_history tagacha): avval yangilari, keyin eskilari.
+        """Sahifaning butun reel tarixi (koinot_ig_history tagacha), manbadagi like soni bo'yicha kamayish tartibida.
 
         Ro'yxat 12 soatga keshlanadi - har navbat tekshiruvida Instagram'ga o'nlab sahifalash so'rovi yuborilmaydi."""
         cache_path = os.path.join(self.base_dir, "data", f"ig_source_{username}.json")
@@ -110,12 +110,16 @@ class KoinotPipeline:
         if os.path.exists(cache_path) and time.time() - os.path.getmtime(cache_path) < 12 * 3600:
             with open(cache_path, encoding="utf-8") as f:
                 items = json.load(f)
+            if items and "likes" not in items[0]:
+                items = None  # eski formatdagi kesh - like soni yo'q
         if items is None:
             cl = self._ig_client()
             history = int(self.config.get("koinot_ig_history", 400))
             medias = cl.user_clips_v1(cl.user_id_from_username(username), amount=history)
-            items = [{"code": m.code, "duration": m.video_duration or 0, "title": (m.caption_text or "")[:300]}
-                     for m in medias]
+            items = [{"code": m.code, "duration": m.video_duration or 0, "title": (m.caption_text or "")[:300],
+                      "likes": m.like_count or 0} for m in medias]
+            # Manbada eng ko'p like olganlari birinchi: u yerda "o'q uzgan" video bizda ham yaxshi ishlash ehtimoli yuqori
+            items.sort(key=lambda it: it["likes"], reverse=True)
             with open(cache_path, "w", encoding="utf-8") as f:
                 json.dump(items, f, ensure_ascii=False)
             print(f"📥 @{username}: {len(items)} ta reel ro'yxati yangilandi", flush=True)
@@ -465,6 +469,37 @@ Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful 
             done += 1
         return done
 
+    def duplicate_topic(self, analysis: dict) -> str:
+        """Yangi video oxirgi 40 ta post bilan aynan bir xil voqea/obyekt/kadr haqidami? Ha bo'lsa sababini qaytaradi."""
+        with sqlite3.connect(self.db_path, timeout=30.0) as conn:
+            rows = conn.execute("""SELECT video_title, substr(caption, 1, 160) FROM koinot_posts
+                                   WHERE status IN ('queued', 'posted') AND video_path != ''
+                                   ORDER BY id DESC LIMIT 40""").fetchall()
+        if not rows:
+            return ""
+        previous = "\n".join(f"{i + 1}. {title} - {(cap or '').replace(chr(10), ' ')}" for i, (title, cap) in enumerate(rows))
+        prompt = f"""
+You check an Uzbek astronomy channel for repeated topics.
+NEW video:
+- headline: {json.dumps(analysis.get("uz_headline", ""), ensure_ascii=False)}
+- on-screen text: {json.dumps(analysis.get("on_screen_text", ""), ensure_ascii=False)}
+- what it shows: {json.dumps(analysis.get("spoken_summary", ""), ensure_ascii=False)}
+
+PREVIOUS posts (title - start of caption):
+{previous}
+
+Is the NEW video about the SAME specific event, object, experiment or footage as one of the previous posts
+(e.g. the same SuitSat spacesuit release, the same star being torn apart by a black hole, the same S2 orbit test)?
+Sharing only a broad field (two different black hole stories, two different Mars missions) is NOT a duplicate.
+Return JSON: {{"duplicate": true/false, "match": <number of the previous post or 0>, "reason": "short reason"}}
+"""
+        result = self._gemini_client().json([prompt], lite=True, tag="koinot_dedup")
+        if not result.get("duplicate"):
+            return ""
+        match = int(result.get("match") or 0)
+        title = rows[match - 1][0] if 0 < match <= len(rows) else "?"
+        return f"\"{title}\" bilan bir xil: {result.get('reason', '')}"
+
     def ensure_queue(self, min_queued: int = 4, max_new: int = 2) -> int:
         added = self.retry_held(max_items=max_new)
         with sqlite3.connect(self.db_path, timeout=30.0) as conn:
@@ -473,7 +508,7 @@ Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful 
             return added
         trials = 0
         for cand in self.fetch_candidates():
-            if added >= max_new or trials >= 2:
+            if added >= max_new or trials >= max_new * 2:  # takror/yaroqsiz chiqqanlar ham urinish hisoblanadi
                 break
             trials += 1
             try:
@@ -502,6 +537,10 @@ Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful 
 
         print(f"🔭 [{video_id}] Gemini videoni tahlil qilmoqda...", flush=True)
         analysis = self.analyze_video(raw, source_title)
+        if queue:
+            duplicate = self.duplicate_topic(analysis)
+            if duplicate:
+                raise ValueError(f"Mavzu takrori - {duplicate}")
         print(f"   Kadrdagi asl matn: {analysis['on_screen_text']}", flush=True)
         print(f"   So'zma-so'z tarjima: {analysis.get('uz_literal')}", flush=True)
         headline = self.verify_headline(analysis, lang="uz")

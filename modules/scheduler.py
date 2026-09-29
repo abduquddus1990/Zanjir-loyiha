@@ -207,7 +207,7 @@ class DailyScheduler:
 
     def ensure_koinot_queue(self):
         try:
-            added = self.koinot_pipeline.ensure_queue(min_queued=4, max_new=2)
+            added = self.koinot_pipeline.ensure_queue(min_queued=6, max_new=3)  # 2 kunlik zaxira (kuniga 3 ta post)
             if added:
                 with sqlite3.connect(self.koinot_db_path, timeout=30.0) as conn:
                     rows = conn.execute(
@@ -406,12 +406,13 @@ class DailyScheduler:
         with sqlite3.connect(self.koinot_db_path) as conn:
             conn.row_factory = sqlite3.Row
             c = conn.cursor()
+            # Slotning o'zi jadval: navbatdagi eng eski video olinadi. scheduled_for faqat tartib uchun -
+            # aks holda slot vaqtlari o'zgarganda (07:00/19:00 -> 07:30/13:00/20:30) oraliq slotlar bo'sh qolardi.
             c.execute("""
                 SELECT * FROM koinot_posts
                 WHERE status = 'queued'
-                  AND (scheduled_for IS NULL OR scheduled_for <= ?)
                 ORDER BY scheduled_for ASC, id ASC LIMIT 1
-            """, (datetime.now().strftime("%Y-%m-%d %H:%M:%S"),))
+            """)
             row = c.fetchone()
             if not row:
                 print("ℹ️ @koinot_sari uchun navbatda yangi video yo'q.", flush=True)
@@ -636,11 +637,14 @@ class DailyScheduler:
             "youtube": controls.get("koinot_youtube_enabled", True),
             "veritas": controls.get("veritas_youtube_enabled", True),
         }
+        per_day = {"instagram": len(self.koinot_schedule), "youtube": len(self.koinot_schedule),
+                   "veritas": len(self.veritas_schedule)}
         for platform, left in counts.items():
-            if left < 4 and active[platform]:  # pauzadagi kanal uchun ogohlantirish shart emas
+            days = left / max(1, per_day[platform])
+            if days < 2 and active[platform]:  # 2 kunlik zaxiradan kam; pauzadagi kanal uchun ogohlantirish shart emas
                 self._alert_once(
                     f"low_{platform}",
-                    f"⚠️ {names[platform]}: navbatda {left} ta video qoldi (~{left / 2:.1f} kunlik), "
+                    f"⚠️ {names[platform]}: navbatda {left} ta video qoldi (~{days:.1f} kunlik), "
                     f"manba kanallardan yangi video qo'shilmadi.\n"
                     f"Manbalar tugagan bo'lishi mumkin - config.json dagi koinot_sources ga yangi kanal qo'shing.")
 
@@ -772,6 +776,17 @@ class DailyScheduler:
                 if time_str >= c_slot and self._slot_ready(c_slot_key):
                     print(f"\n🖼 [Avto-Trigger] @koinotsari karusel {c_slot} seansi vaqti keldi!", flush=True)
                     self._slot_result(c_slot_key, self.publish_koinot_carousel())
+
+            # 7. Haftalik @koinotsari natija hisoboti (har dushanba 10:00, slotlar bo'yicha like/izoh)
+            report_key = f"{today_str}_koinot_report"
+            if now.weekday() == 0 and time_str >= "10:00" and self._slot_ready(report_key):
+                try:
+                    from modules.koinot_report import build_report
+                    self._notify_admin(build_report(self.koinot_pipeline))
+                    self._slot_result(report_key, True)
+                except Exception as e:
+                    print(f"⚠️ Haftalik hisobot tayyorlanmadi: {e}", flush=True)
+                    self._slot_result(report_key, False)
 
             time.sleep(30)
 
