@@ -70,6 +70,8 @@ CHANNEL_ENABLE_KEY = {
     "veritas": "veritas_youtube_enabled",
     "football": "retrofootball_enabled",
     "football_yt": "retrofootball_youtube_enabled",
+    "retro_photo": "retro_photo_enabled",
+    "mirror": "telegram_mirror_enabled",
 }
 SCHEDULE_CONFIG_KEY = {
     "koinot": "koinot_schedule",

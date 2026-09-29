@@ -622,8 +622,14 @@ class DailyScheduler:
             print(f"⚠️ Koinot navbatini sanab bo'lmadi: {e}", flush=True)
             return
         names = {"instagram": "@koinotsari Instagram", "youtube": "Koinot YouTube", "veritas": "@veritascosmica YouTube"}
+        controls = read_controls()
+        active = {
+            "instagram": controls.get("koinot_instagram_enabled", True) or controls.get("koinot_instagram_manual", False),
+            "youtube": controls.get("koinot_youtube_enabled", True),
+            "veritas": controls.get("veritas_youtube_enabled", True),
+        }
         for platform, left in counts.items():
-            if left < 4:
+            if left < 4 and active[platform]:  # pauzadagi kanal uchun ogohlantirish shart emas
                 self._alert_once(
                     f"low_{platform}",
                     f"⚠️ {names[platform]}: navbatda {left} ta video qoldi (~{left / 2:.1f} kunlik), "
@@ -698,25 +704,30 @@ class DailyScheduler:
             photo_slot_key = f"{today_str}_photo_{self.photo_schedule_time}"
             if time_str >= self.photo_schedule_time and photo_slot_key not in self.executed_slots_today:
                 self.executed_slots_today.add(photo_slot_key)
-                try:
-                    self.photo_poster.post_daily_photo()
-                except Exception as e:
-                    print(f"⚠️ Daily Photo xatoligi: {e}", flush=True)
+                if not read_controls().get("retro_photo_enabled", True):
+                    print("⏸ retro_photo_enabled=false (pauza), kunlik rasm o'tkazib yuborildi.", flush=True)
+                else:
+                    try:
+                        self.photo_poster.post_daily_photo()
+                    except Exception as e:
+                        print(f"⚠️ Daily Photo xatoligi: {e}", flush=True)
 
             # 3. Telegram mirror postlari (24/7 sinxronlash)
             if time.time() - self.last_mirror_check >= self.mirror_interval_seconds:
                 self.last_mirror_check = time.time()
-                try:
-                    count = self.mirror.sync_new_posts(max_posts=1)
-                    if count > 0:
-                        print(f"✅ [Telegram Mirror] {count} ta yangi post kanalga joylandi.", flush=True)
-                except Exception as e:
-                    print(f"⚠️ Telegram Mirror xatoligi: {e}", flush=True)
+                if read_controls().get("telegram_mirror_enabled", True):
+                    try:
+                        count = self.mirror.sync_new_posts(max_posts=1)
+                        if count > 0:
+                            print(f"✅ [Telegram Mirror] {count} ta yangi post kanalga joylandi.", flush=True)
+                    except Exception as e:
+                        print(f"⚠️ Telegram Mirror xatoligi: {e}", flush=True)
 
             # 3.5 Navbatlarni oldindan to'ldirish (har 3 soatda, seans vaqtida emas - Gemini sekin bo'lsa ham post kechikmaydi)
             if time.time() - self.last_queue_check >= self.queue_check_interval:
                 self.last_queue_check = time.time()
-                self.ensure_clean_video_queue(min_queue_size=3, refill_count=2)
+                if read_controls().get("retrofootball_enabled", True):  # pauzadagi kanal uchun Gemini'ga pul sarflamaymiz
+                    self.ensure_clean_video_queue(min_queue_size=3, refill_count=2)
                 self.ensure_koinot_queue()
 
             # 4. Koinot Sari seanslari (Har kuni 07:00 va 19:00)
