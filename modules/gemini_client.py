@@ -84,7 +84,13 @@ class GeminiClient:
                 try:
                     resp = self.client.models.generate_content(model=model, contents=contents, config=cfg)
                     self._log_usage(model, resp, tag or ("lite" if lite else "main"))
-                    data = json.loads(resp.text)
+                    try:
+                        data = json.loads(resp.text)
+                    except json.JSONDecodeError as e:
+                        if "Extra data" not in str(e):
+                            raise
+                        # Model to'g'ri JSON'dan keyin ortiqcha matn qo'shgan - to'langan javobni tashlamay, birinchi obyektni olamiz
+                        data, _ = json.JSONDecoder().raw_decode(resp.text.strip())
                     if isinstance(data, list) and data and isinstance(data[0], dict):
                         data = data[0]
                     if cache_path:

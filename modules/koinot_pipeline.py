@@ -88,9 +88,41 @@ class KoinotPipeline:
         raise FileNotFoundError(f"Shrift topilmadi: {paths}")
 
     # ------------------------------------------------------------------ yuklab olish
+    def _ig_client(self):
+        """Instagram manbalarini o'qish uchun klient (faqat o'qish; @koinotsari emas, ishlab turgan akkaunt sessiyasi)."""
+        if not hasattr(self, "_ig"):
+            from modules.instagram_direct_uploader import InstagramDirectUploader
+
+            up = InstagramDirectUploader(config_path=os.path.join(self.base_dir, "config.json"),
+                                         account_key=self.config.get("koinot_source_reader", "retrofootball"))
+            if not up.login():
+                raise RuntimeError("Instagram manbalarini o'qish uchun sessiya ochilmadi")
+            self._ig = up.client
+        return self._ig
+
+    def _fetch_instagram(self, username: str, limit: int) -> list[dict]:
+        cl = self._ig_client()
+        found = []
+        for m in cl.user_clips_v1(cl.user_id_from_username(username), amount=limit):
+            vid = f"ig_{m.code}"
+            if (m.video_duration or 0) > 60 or self.is_known(vid):
+                continue
+            found.append({"video_id": vid, "title": (m.caption_text or "")[:300],
+                          "url": f"https://www.instagram.com/reel/{m.code}/"})
+        return found
+
     def download(self, url: str, video_id: str) -> str:
         target = os.path.join(self.downloads_dir, f"raw_{video_id}.mp4")
         if os.path.exists(target) and os.path.getsize(target) > 100_000:
+            return target
+        if video_id.startswith("ig_"):
+            # Instagram CDN havolalari tez eskiradi - yuklashdan oldin yangisini olamiz
+            import requests
+
+            cl = self._ig_client()
+            video_url = cl.media_info(cl.media_pk_from_code(video_id[3:])).video_url
+            with open(target, "wb") as f:
+                f.write(requests.get(str(video_url), timeout=120).content)
             return target
         subprocess.run(ytdlp_cmd("-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
                                  "--merge-output-format", "mp4", "-o", target, url),
@@ -356,6 +388,13 @@ Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful 
         ])
         found = []
         for src in sources:
+            ig = re.match(r"https?://(?:www\.)?instagram\.com/([A-Za-z0-9_.]+)/?$", src)
+            if ig:
+                try:
+                    found += self._fetch_instagram(ig.group(1), limit_per_channel)
+                except Exception as err:
+                    print(f"⚠️ Koinot Instagram manbasi o'qilmadi ({src}): {err}", flush=True)
+                continue
             try:
                 out = subprocess.check_output(
                     ytdlp_cmd("--flat-playlist", "-J", "--playlist-end", str(limit_per_channel), src),
