@@ -351,6 +351,14 @@ class DailyScheduler:
             platforms = ["youtube", "telegram", "instagram"]
             if self.facebook_uploader.enabled:
                 platforms.append("facebook")
+            # Pauzadagi tarmoq rotatsiyadan chiqariladi - video unga "band" qilinmaydi, boshqa tarmoqlar ishlayveradi
+            controls = read_controls()
+            switches = {"youtube": "retrofootball_youtube_enabled", "telegram": "retrofootball_telegram_enabled",
+                        "instagram": "retrofootball_instagram_enabled"}
+            paused = [p for p in platforms if p in switches and not controls.get(switches[p], True)]
+            if paused:
+                print(f"⏸ Pauzadagi tarmoqlar: {', '.join(paused)}", flush=True)
+            platforms = [p for p in platforms if p not in paused]
 
             for platform in platforms:
                 video = self._pick_for_platform(conn, platform, used)

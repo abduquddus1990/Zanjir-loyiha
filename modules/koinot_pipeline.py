@@ -23,6 +23,7 @@ import os
 import re
 import sys
 import json
+import time
 import sqlite3
 import argparse
 import subprocess
@@ -101,14 +102,29 @@ class KoinotPipeline:
         return self._ig
 
     def _fetch_instagram(self, username: str, limit: int) -> list[dict]:
-        cl = self._ig_client()
+        """Sahifaning butun reel tarixi (koinot_ig_history tagacha): avval yangilari, keyin eskilari.
+
+        Ro'yxat 12 soatga keshlanadi - har navbat tekshiruvida Instagram'ga o'nlab sahifalash so'rovi yuborilmaydi."""
+        cache_path = os.path.join(self.base_dir, "data", f"ig_source_{username}.json")
+        items = None
+        if os.path.exists(cache_path) and time.time() - os.path.getmtime(cache_path) < 12 * 3600:
+            with open(cache_path, encoding="utf-8") as f:
+                items = json.load(f)
+        if items is None:
+            cl = self._ig_client()
+            history = int(self.config.get("koinot_ig_history", 400))
+            medias = cl.user_clips_v1(cl.user_id_from_username(username), amount=history)
+            items = [{"code": m.code, "duration": m.video_duration or 0, "title": (m.caption_text or "")[:300]}
+                     for m in medias]
+            with open(cache_path, "w", encoding="utf-8") as f:
+                json.dump(items, f, ensure_ascii=False)
+            print(f"📥 @{username}: {len(items)} ta reel ro'yxati yangilandi", flush=True)
         found = []
-        for m in cl.user_clips_v1(cl.user_id_from_username(username), amount=limit):
-            vid = f"ig_{m.code}"
-            if (m.video_duration or 0) > 60 or self.is_known(vid):
+        for it in items:
+            vid = f"ig_{it['code']}"
+            if it["duration"] > 60 or self.is_known(vid):
                 continue
-            found.append({"video_id": vid, "title": (m.caption_text or "")[:300],
-                          "url": f"https://www.instagram.com/reel/{m.code}/"})
+            found.append({"video_id": vid, "title": it["title"], "url": f"https://www.instagram.com/reel/{it['code']}/"})
         return found
 
     def download(self, url: str, video_id: str) -> str:

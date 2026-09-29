@@ -17,6 +17,8 @@ DEFAULTS = {
     "veritas_youtube_enabled": True,
     "retrofootball_enabled": True,
     "retrofootball_youtube_enabled": True,
+    "retrofootball_telegram_enabled": True,
+    "retrofootball_instagram_enabled": True,
     "retro_photo_enabled": True,
     "telegram_mirror_enabled": True,
 }
