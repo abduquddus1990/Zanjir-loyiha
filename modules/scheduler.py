@@ -23,6 +23,7 @@ from modules.daily_photo_poster import DailyPhotoPoster
 from modules.retro_footbally_pipeline import RetroFootballyPipeline
 from modules.clean_football_pipeline import CleanFootballPipeline
 from modules.koinot_pipeline import KoinotPipeline
+from modules.ufc_pipeline import UFCPipeline
 from modules.facebook_uploader import FacebookPageUploader
 from modules.bot_controls import read_controls
 
@@ -110,6 +111,14 @@ class DailyScheduler:
         for c_slot in self.carousel_schedule:
             if now_time >= c_slot:
                 self.executed_slots_today.add(f"{self.current_day_str}_carousel_{c_slot}")
+
+        self.ufc_schedule = self.config.get("ufc_schedule", ["07:00", "20:00"])
+        self.ufc_db_path = os.path.join(self.base_dir, "data", "ufc_queue.db")
+        self.ufc_uploader = InstagramDirectUploader(config_path=self.config_path, account_key="ufc_instagram")
+        self.ufc_pipeline = UFCPipeline(base_dir=self.base_dir)
+        for u_slot in self.ufc_schedule:
+            if now_time >= u_slot:
+                self.executed_slots_today.add(f"{self.current_day_str}_ufc_{u_slot}")
 
     def _load_config(self) -> dict:
         if os.path.exists(self.config_path):
@@ -218,6 +227,19 @@ class DailyScheduler:
             self.check_source_stock(added)
         except Exception as e:
             print(f"⚠️ Koinot navbatini to'ldirish xatoligi: {e}", flush=True)
+
+    def ensure_ufc_queue(self):
+        try:
+            added = self.ufc_pipeline.ensure_queue(min_queued=4, max_new=2)
+            if added:
+                with sqlite3.connect(self.ufc_db_path, timeout=30.0) as conn:
+                    rows = conn.execute(
+                        "SELECT video_path, video_title, scheduled_for FROM ufc_posts WHERE status = 'queued' ORDER BY scheduled_for DESC LIMIT ?",
+                        (added,)).fetchall()
+                for path, title, slot in rows:
+                    self._send_admin_preview(path, f"🥊 UFC Highlights navbatiga qo'shildi\n\n📌 {title}\n🗓 {slot}")
+        except Exception as e:
+            print(f"⚠️ UFC navbatini to'ldirish xatoligi: {e}", flush=True)
 
     def _publish_youtube(self, conn, video: dict) -> None:
         """YouTube: to'liq inglizcha metadata + inglizcha AI sharhi qo'shilgan versiya."""
@@ -577,6 +599,67 @@ class DailyScheduler:
             print("ℹ️ @koinotsari karusel navbati bo'sh.", flush=True)
         return True
 
+    def publish_ufc_post(self, slot_name: str) -> bool:
+        """@ufc_hlights uchun navbatdagi videoni Instagram Reels'ga joylaydi."""
+        print(f"\n🥊 [{slot_name} Seansi] @ufc_hlights Instagram Reels tekshirilmoqda...", flush=True)
+        if not read_controls().get("ufc_enabled", True):
+            print("⏸ ufc_enabled=false (Telegram bot orqali pauza qilingan), o'tkazib yuborildi.", flush=True)
+            return True
+        if not os.path.exists(self.ufc_db_path):
+            print("⚠️ UFC Highlights navbat bazasi topilmadi!", flush=True)
+            return True
+
+        with sqlite3.connect(self.ufc_db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            c = conn.cursor()
+            c.execute("""
+                SELECT * FROM ufc_posts
+                WHERE status = 'queued'
+                ORDER BY scheduled_for ASC, id ASC LIMIT 1
+            """)
+            row = c.fetchone()
+            if not row:
+                print("ℹ️ @ufc_hlights uchun navbatda yangi video yo'q.", flush=True)
+                self._alert_once("empty_ufc", f"🚫 @ufc_hlights Instagram: {slot_name} slotida joylash uchun video yo'q - navbat tugadi.")
+                return True
+
+            post = dict(row)
+            video_path = post["video_path"]
+            caption = post["caption"]
+            title = post["video_title"]
+
+            if not os.path.exists(video_path):
+                print(f"⚠️ Video fayli topilmadi: {video_path}", flush=True)
+                return False
+
+            print(f"🚀 [Instagram @ufc_hlights] Reels yuklanmoqda: {title}...", flush=True)
+            try:
+                res = self.ufc_uploader.upload_reel(video_path, caption)
+                if res:
+                    c.execute("""
+                        UPDATE ufc_posts
+                        SET status = 'posted', uploaded_at = CURRENT_TIMESTAMP
+                        WHERE id = ?
+                    """, (post["id"],))
+                    conn.commit()
+                    print(f"🎉 @ufc_hlights Reels muvaffaqiyatli nashr etildi! (Media ID: {res})", flush=True)
+                    self._notify_admin(f"🥊 @ufc_hlights Instagram'ga yuklandi\n📌 {title}")
+                    return True
+                print("⚠️ @ufc_hlights to'g'ridan-to'g'ri yuklanmadi, adminga Telegram orqali yuborilmoqda...", flush=True)
+            except Exception as e:
+                print(f"⚠️ @ufc_hlights yuklashda xatolik: {e}", flush=True)
+
+            if self._send_admin_video(video_path, f"🥊 @ufc_hlights ({slot_name} seansi):\n📌 {title}", caption):
+                c.execute("""
+                    UPDATE ufc_posts
+                    SET status = 'posted', uploaded_at = CURRENT_TIMESTAMP
+                    WHERE id = ?
+                """, (post["id"],))
+                conn.commit()
+                print(f"📲 @ufc_hlights videosi va o'zbekcha opisaniesi adminga yuborildi: {title}", flush=True)
+                return True
+        return False
+
     def _notify_admin(self, text: str) -> None:
         """Adminga (telegram_chat_id) oddiy matnli xabar yuboradi; xato bo'lsa jarayonni to'xtatmaydi."""
         try:
@@ -741,6 +824,7 @@ class DailyScheduler:
                 if read_controls().get("retrofootball_enabled", True):  # pauzadagi kanal uchun Gemini'ga pul sarflamaymiz
                     self.ensure_clean_video_queue(min_queue_size=3, refill_count=2)
                 self.ensure_koinot_queue()
+                self.ensure_ufc_queue()
 
             # 4. Koinot Sari seanslari (Har kuni 07:00 va 19:00)
             for k_slot in self.koinot_schedule:
@@ -787,6 +871,18 @@ class DailyScheduler:
                 except Exception as e:
                     print(f"⚠️ Haftalik hisobot tayyorlanmadi: {e}", flush=True)
                     self._slot_result(report_key, False)
+
+            # 8. UFC Highlights seanslari (Har kuni 07:00 va 20:00)
+            for u_slot in self.ufc_schedule:
+                u_slot_key = f"{today_str}_ufc_{u_slot}"
+                if time_str >= u_slot and self._slot_ready(u_slot_key):
+                    print(f"\n🥊 [Avto-Trigger] @ufc_hlights {u_slot} seansi vaqti keldi!", flush=True)
+                    ok_ufc = False
+                    try:
+                        ok_ufc = self.publish_ufc_post(u_slot)
+                    except Exception as e:
+                        print(f"⚠️ @ufc_hlights Instagram yuklash xatoligi: {e}", flush=True)
+                    self._slot_result(u_slot_key, bool(ok_ufc))
 
             time.sleep(30)
 
