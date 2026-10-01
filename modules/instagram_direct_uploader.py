@@ -25,6 +25,7 @@ class InstagramDirectUploader:
         if account_key == "koinot_instagram":
             acc = self.config.get("koinot_instagram", {})
             self.session_file = os.path.join(base_dir, acc.get("session_file", "koinot_instagram_session.json"))
+            self.storage_file = os.path.join(base_dir, acc.get("storage_file", "koinot_pw_storage.json"))
             self.username = acc.get("username", "koinotsari")
             self.password = acc.get("password", "")
             self.sessionid = acc.get("sessionid", "")
@@ -100,8 +101,9 @@ class InstagramDirectUploader:
 
     def upload_reel(self, video_path: str, caption: str, thumb_path: str = "") -> str | None:
         """To'g'ridan-to'g'ri Instagram Reels'ga yuklaydi"""
-        if self.sessionid and not self.password:
-            print(f"🌐 [Playwright Web] Browser sessionid orqali Reel yuklanmoqda: {video_path}...", flush=True)
+        has_storage = hasattr(self, "storage_file") and os.path.exists(self.storage_file)
+        if has_storage or (self.sessionid and not self.password):
+            print(f"🌐 [Playwright Web] Browser storage/sessionid orqali Reel yuklanmoqda: {video_path}...", flush=True)
             return self.upload_reel_playwright(video_path, caption)
 
         if not self.client:
@@ -129,7 +131,7 @@ class InstagramDirectUploader:
             return str(media_id)
         except Exception as e:
             print(f"⚠️ Instagram Reels (instagrapi) xatoligi: {e}")
-            if self.sessionid:
+            if self.sessionid or has_storage:
                 print("🌐 [Playwright Web] Browser sessionid orqali Instagram Web'dan Reel yuklanmoqda...", flush=True)
                 return self.upload_reel_playwright(video_path, caption)
             return None
@@ -139,7 +141,8 @@ class InstagramDirectUploader:
         import re
         from playwright.sync_api import sync_playwright
 
-        if not self.sessionid or not os.path.exists(video_path):
+        has_storage = hasattr(self, "storage_file") and os.path.exists(self.storage_file)
+        if (not self.sessionid and not has_storage) or not os.path.exists(video_path):
             return None
 
         m = re.match(r"^(\d+)", self.sessionid)
@@ -147,7 +150,14 @@ class InstagramDirectUploader:
 
         try:
             with sync_playwright() as p:
-                browser = p.chromium.launch(headless=True)
+                if sys.platform.startswith("linux"):
+                    try:
+                        browser = p.firefox.launch(headless=True)
+                    except Exception:
+                        browser = p.chromium.launch(headless=True)
+                else:
+                    browser = p.chromium.launch(headless=True)
+
                 storage_kwargs = {}
                 if hasattr(self, "storage_file") and os.path.exists(self.storage_file):
                     storage_kwargs["storage_state"] = self.storage_file
@@ -155,7 +165,6 @@ class InstagramDirectUploader:
                 context = browser.new_context(
                     viewport={"width": 1280, "height": 900},
                     locale="en-US",
-                    user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
                     **storage_kwargs
                 )
                 if not storage_kwargs and self.sessionid:
@@ -190,42 +199,68 @@ class InstagramDirectUploader:
                     browser.close()
                     return None
 
-                # Modal oyna chiqsa ("Not Now") yopish
-                for btn_txt in ("Not Now", "Not now"):
-                    try:
-                        btn = page.locator(f'button:has-text("{btn_txt}")').first
-                        if btn.is_visible(timeout=1500):
-                            btn.click()
-                            page.wait_for_timeout(1000)
-                    except Exception:
-                        pass
+                # Modal oyna chiqsa ("Not Now" / "Save info") yopish
+                for _ in range(3):
+                    for btn_txt in ("Not Now", "Not now", "Cancel", "Не сейчас", "Отмена"):
+                        try:
+                            btn = page.locator(f'button:has-text("{btn_txt}")').first
+                            if btn.is_visible(timeout=1000):
+                                btn.click()
+                                page.wait_for_timeout(1000)
+                        except Exception:
+                            pass
 
                 # "New post" / "Create" tugmasini bosish
                 create_btn = page.locator('svg[aria-label="New post"], svg[aria-label="Create"], a:has-text("Create"), span:has-text("Create")').first
                 create_btn.wait_for(state="visible", timeout=10000)
-                create_btn.click()
+                create_btn.click(force=True)
                 page.wait_for_timeout(2000)
 
                 # Post menyusini bosish
-                post_item = page.locator('span:text-is("Post"), a:has-text("Post"), div[role="menuitem"]:has-text("Post")').first
-                if post_item.is_visible(timeout=3000):
-                    post_item.click(force=True)
-                    page.wait_for_timeout(2000)
+                post_locators = [
+                    'span:text-is("Post")',
+                    'div[role="menuitem"]:has-text("Post")',
+                    'a:has-text("Post")',
+                    'div:text-is("Post")'
+                ]
+                clicked_post = False
+                for pl in post_locators:
+                    try:
+                        p_item = page.locator(pl).first
+                        if p_item.is_visible(timeout=2500):
+                            p_item.click(force=True)
+                            page.wait_for_timeout(2000)
+                            clicked_post = True
+                            break
+                    except Exception:
+                        pass
+                
+                if not clicked_post:
+                    try:
+                        p_item = page.locator('span:text-is("Post"), div[role="menuitem"]:has-text("Post")').first
+                        p_item.wait_for(state="visible", timeout=5000)
+                        p_item.click(force=True)
+                        page.wait_for_timeout(2000)
+                    except Exception:
+                        pass
 
                 # Video faylni yuklash
                 file_input = page.locator('input[type="file"]').first
+                file_input.wait_for(state="attached", timeout=15000)
                 file_input.set_input_files(video_path)
                 print("📤 [Playwright Web] Video fayl tanlandi, qayta ishlanmoqda...", flush=True)
-                page.wait_for_timeout(5000)
+                page.wait_for_timeout(6000)
 
                 # "Video posts are now shared as reels" -> OK
-                try:
-                    ok_btn = page.locator('button:text-is("OK")').first
-                    if ok_btn.is_visible(timeout=3000):
-                        ok_btn.click()
-                        page.wait_for_timeout(1500)
-                except Exception:
-                    pass
+                for ok_sel in ('button:has-text("OK")', 'button:has-text("Ok")', 'button:has-text("ОК")', 'div[role="button"]:has-text("OK")'):
+                    try:
+                        ok_btn = page.locator(ok_sel).first
+                        if ok_btn.is_visible(timeout=2000):
+                            ok_btn.click()
+                            page.wait_for_timeout(1500)
+                            break
+                    except Exception:
+                        pass
 
                 # 9:16 / Original crop tanlash
                 try:
@@ -244,9 +279,9 @@ class InstagramDirectUploader:
 
                 # 1-Next (Crop -> Edit)
                 for _ in range(2):
-                    next_btn = page.locator('div[role="button"]:text-is("Next"), button:text-is("Next")').first
+                    next_btn = page.locator('div[role="button"]:has-text("Next"), button:has-text("Next"), div:text-is("Next")').first
                     next_btn.wait_for(state="visible", timeout=20000)
-                    next_btn.click()
+                    next_btn.click(force=True)
                     page.wait_for_timeout(2500)
 
                 # Caption yozish
@@ -259,10 +294,13 @@ class InstagramDirectUploader:
                 except Exception as ce:
                     print(f"⚠️ [Playwright Web] Caption kiritishda ogohlantirish: {ce}", flush=True)
 
-                # Share bosish
-                share_btn = page.locator('div[role="button"]:text-is("Share"), button:text-is("Share")').first
-                share_btn.wait_for(state="visible", timeout=15000)
-                share_btn.click()
+                # Share bosish (aniq "Share" sarlavha tugmasi tanlanadi, "Share to" akkordeoni emas)
+                for el in page.locator('*:text-is("Share")').all():
+                    tag = el.evaluate("e => e.tagName")
+                    if el.is_visible() and tag in ("DIV", "BUTTON"):
+                        el.click(force=True)
+                        break
+
                 print("🚀 [Playwright Web] Share bosildi, Instagram yakunlashini kutmoqda...", flush=True)
 
                 # "Your reel has been shared." yoki "Reel shared" kutish
