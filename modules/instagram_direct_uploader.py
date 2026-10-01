@@ -37,6 +37,7 @@ class InstagramDirectUploader:
         elif account_key == "ufc_instagram":
             acc = self.config.get("ufc_instagram", {})
             self.session_file = os.path.join(base_dir, acc.get("session_file", "ufc_instagram_session.json"))
+            self.storage_file = os.path.join(base_dir, acc.get("storage_file", "ufc_pw_storage.json"))
             self.username = acc.get("username", "ufc_hlights")
             self.password = acc.get("password", "")
             self.sessionid = acc.get("sessionid", "")
@@ -147,35 +148,42 @@ class InstagramDirectUploader:
         try:
             with sync_playwright() as p:
                 browser = p.chromium.launch(headless=True)
+                storage_kwargs = {}
+                if hasattr(self, "storage_file") and os.path.exists(self.storage_file):
+                    storage_kwargs["storage_state"] = self.storage_file
+
                 context = browser.new_context(
                     viewport={"width": 1280, "height": 900},
                     locale="en-US",
                     user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
+                    **storage_kwargs
                 )
-                cookies = [
-                    {
-                        "name": "sessionid",
-                        "value": self.sessionid,
-                        "domain": ".instagram.com",
-                        "path": "/",
-                        "httpOnly": True,
-                        "secure": True,
-                        "sameSite": "None",
-                    }
-                ]
-                if ds_user_id:
-                    cookies.append({
-                        "name": "ds_user_id",
-                        "value": ds_user_id,
-                        "domain": ".instagram.com",
-                        "path": "/",
-                        "secure": True,
-                        "sameSite": "None",
-                    })
-                context.add_cookies(cookies)
+                if not storage_kwargs and self.sessionid:
+                    cookies = [
+                        {
+                            "name": "sessionid",
+                            "value": self.sessionid,
+                            "domain": ".instagram.com",
+                            "path": "/",
+                            "httpOnly": True,
+                            "secure": True,
+                            "sameSite": "None",
+                        }
+                    ]
+                    if ds_user_id:
+                        cookies.append({
+                            "name": "ds_user_id",
+                            "value": ds_user_id,
+                            "domain": ".instagram.com",
+                            "path": "/",
+                            "secure": True,
+                            "sameSite": "None",
+                        })
+                    context.add_cookies(cookies)
+
                 page = context.new_page()
                 page.goto("https://www.instagram.com/", wait_until="domcontentloaded", timeout=45000)
-                page.wait_for_timeout(5000)
+                page.wait_for_timeout(4000)
 
                 if "/accounts/login" in page.url:
                     print("⚠️ [Playwright Web] Instagram sessionid muddati tugagan (login sahifasiga yo'naltirildi).", flush=True)
@@ -193,38 +201,16 @@ class InstagramDirectUploader:
                         pass
 
                 # "New post" / "Create" tugmasini bosish
-                clicked_create = False
-                for sel in (
-                    'svg[aria-label="New post"]',
-                    'svg[aria-label="Create"]',
-                    'a:has-text("Create")',
-                    'span:has-text("Create")',
-                ):
-                    try:
-                        loc = page.locator(sel).first
-                        if loc.is_visible(timeout=2000):
-                            loc.click()
-                            clicked_create = True
-                            break
-                    except Exception:
-                        pass
-
-                if not clicked_create:
-                    print("⚠️ [Playwright Web] Create tugmasi topilmadi.", flush=True)
-                    browser.close()
-                    return None
-
+                create_btn = page.locator('svg[aria-label="New post"], svg[aria-label="Create"], a:has-text("Create"), span:has-text("Create")').first
+                create_btn.wait_for(state="visible", timeout=10000)
+                create_btn.click()
                 page.wait_for_timeout(2000)
 
-                # Agar ichki menyu chiqsa ("Post"), bosamiz
-                try:
-                    if page.locator('input[type="file"]').count() == 0:
-                        post_item = page.locator('span:text-is("Post"), svg[aria-label="Post"]').first
-                        if post_item.is_visible(timeout=2000):
-                            post_item.click()
-                            page.wait_for_timeout(1500)
-                except Exception:
-                    pass
+                # Post menyusini bosish
+                post_item = page.locator('span:text-is("Post"), a:has-text("Post"), div[role="menuitem"]:has-text("Post")').first
+                if post_item.is_visible(timeout=3000):
+                    post_item.click(force=True)
+                    page.wait_for_timeout(2000)
 
                 # Video faylni yuklash
                 file_input = page.locator('input[type="file"]').first
