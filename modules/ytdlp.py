@@ -4,10 +4,24 @@ Serverdan (data-markaz IP) YouTube "Sign in to confirm you're not a bot" deb rad
 Shuning uchun cookies.txt mavjud bo'lsa har bir chaqiruvga qo'shiladi.
 """
 import os
+import sys
 import shutil
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COOKIES = os.path.join(BASE_DIR, "cookies.txt")
+
+
+def get_ytdlp_binary() -> list:
+    """yt-dlp binary yo'lini aniqlaydi: PATH -> venv/bin -> python -m yt_dlp."""
+    which = shutil.which("yt-dlp")
+    if which:
+        return [which]
+    # venv ichidagi yt-dlp
+    venv_bin = os.path.join(os.path.dirname(sys.executable), "yt-dlp" if os.name != "nt" else "yt-dlp.exe")
+    if os.path.exists(venv_bin):
+        return [venv_bin]
+    # Oxirgi chora: to'g'ridan-to'g'ri Python moduli orqali
+    return [sys.executable, "-m", "yt_dlp"]
 
 
 def base_args() -> list:
@@ -28,4 +42,5 @@ def base_args() -> list:
 
 def cmd(*extra) -> list:
     """To'liq yt-dlp buyrug'i: yt-dlp + umumiy argumentlar + berilganlari."""
-    return ["yt-dlp", *base_args(), *[str(a) for a in extra]]
+    return [*get_ytdlp_binary(), *base_args(), *[str(a) for a in extra]]
+

@@ -21,6 +21,8 @@ DEFAULTS = {
     "retrofootball_instagram_enabled": True,
     "retro_photo_enabled": True,
     "telegram_mirror_enabled": True,
+    "ig_repost_youtube_enabled": True,  # Instagram reels -> RetroFootball YouTube (tarjimasiz)
+    "ufc_enabled": False,  # 2026-10-09: @ufc_hlights to'xtatilgan (nashr ham, montaj ham); qayta yoqish: /resume ufc
 }
 
 

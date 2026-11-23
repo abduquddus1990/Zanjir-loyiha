@@ -96,6 +96,12 @@ class YouTubeUploader:
             )
             cat_id = "28"  # 28 = Science & Technology
             lang = "en"
+        elif ctype == "repost":
+            # Boshqa akkauntdan o'zgarishsiz qayta joylash: futbol teglari qo'shilmaydi, manba opisanieda ko'rsatilgan
+            tags = list(dict.fromkeys((tags or []) + ["shorts"]))[:15]
+            channel_links = "\n\n#shorts"
+            cat_id = "24"  # 24 = Entertainment
+            lang = "en"
         else:
             tags = list(dict.fromkeys((tags or []) + ["football", "soccer", "retrofootball"]))[:15]
             tg_channel = self.config.get("telegram_channel", "@retrofootball_official").lstrip("@")
@@ -163,4 +169,27 @@ class YouTubeUploader:
             return video_id
         except Exception as e:
             print(f"⚠️ YouTube ga yuklashda xatolik: {e}", flush=True)
+            return None
+
+    def add_comment(self, video_id: str, comment_text: str) -> str | None:
+        """Video ostiga avtomatik sharh (top-level comment) qoldiradi"""
+        if not self.youtube or not video_id or not comment_text:
+            return None
+        try:
+            body = {
+                "snippet": {
+                    "videoId": video_id,
+                    "topLevelComment": {
+                        "snippet": {
+                            "textOriginal": comment_text.strip()
+                        }
+                    }
+                }
+            }
+            res = self.youtube.commentThreads().insert(part="snippet", body=body).execute()
+            comment_id = res.get("id")
+            print(f"💬 [YouTube Comment] Video ostiga sharh qoldirildi (ID: {comment_id}): {comment_text[:60]}...", flush=True)
+            return comment_id
+        except Exception as e:
+            print(f"⚠️ YouTube sharh qoldirishda xatolik: {e}", flush=True)
             return None

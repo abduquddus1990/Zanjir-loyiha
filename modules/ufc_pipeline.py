@@ -48,8 +48,8 @@ class UFCPipeline:
         self.output_dir = os.path.join(self.base_dir, "output", "ufc")
         self.logo_dir = os.path.join(self.base_dir, "assets", "ufc_logos_3d")
         self.logo_jpg = os.path.join(self.logo_dir, "3D_1_fist_neon_arch.jpg")
-        self.logo_transparent = os.path.join(self.logo_dir, "ufc_3d_variant1_transparent.png")
-        self.overlay_cache = os.path.join(self.logo_dir, "ufc_overlay_1080x1920.png")
+        self.logo_transparent = os.path.join(self.logo_dir, "ufc_3d_variant1_triangle.png")
+        self.overlay_cache = os.path.join(self.logo_dir, "ufc_overlay_triangle_1080x1920.png")
         self.models = self.config.get("gemini_models")
         os.makedirs(self.downloads_dir, exist_ok=True)
         os.makedirs(self.output_dir, exist_ok=True)
@@ -83,34 +83,44 @@ class UFCPipeline:
 
     # ------------------------------------------------------------------ 3D Logo Overlay
     def ensure_transparent_logo(self) -> str:
+        """Logoni uchburchak chegarasi bo'yicha qirqadi: neon uchburchak (ichi bilan) + "UFC HIGHLIGHTS" yozuvi qoladi,
+        tashqaridagi qora fon va yoyilgan nur to'liq shaffof bo'ladi."""
         if os.path.exists(self.logo_transparent) and os.path.getsize(self.logo_transparent) > 10_000:
             return self.logo_transparent
         if not os.path.exists(self.logo_jpg):
             raise FileNotFoundError(f"3D UFC logo topilmadi: {self.logo_jpg}")
 
-        logo_img = Image.open(self.logo_jpg).convert("RGBA")
-        arr = np.array(logo_img, dtype=np.float32)
-        r, g, b = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
-        max_c = np.maximum(np.maximum(r, g), b)
+        img = cv2.imread(self.logo_jpg)
+        b, g, r = [img[:, :, i].astype(int) for i in range(3)]
+        h_l = img.shape[0]
 
-        gray = max_c.astype(np.uint8)
-        _, thresh = cv2.threshold(gray, 18, 255, cv2.THRESH_BINARY)
-        kernel = np.ones((7, 7), np.uint8)
-        closed = cv2.morphologyEx(thresh, cv2.MORPH_CLOSE, kernel, iterations=2)
+        # 1. Uchburchak: qizil neon chiziqlarining qavariq qobig'i (convex hull)
+        neon = ((r > 170) & (r - g > 60) & (r - b > 60)).astype(np.uint8) * 255
+        neon = cv2.morphologyEx(neon, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+        n, labels, stats, _ = cv2.connectedComponentsWithStats(neon)
+        neon_big = np.zeros_like(neon)
+        for i in range(1, n):
+            if stats[i, cv2.CC_STAT_AREA] > 800:  # mayda uchqunlar emas, faqat ramka chiziqlari
+                neon_big[labels == i] = 255
+        triangle = np.zeros_like(neon)
+        cv2.fillConvexPoly(triangle, cv2.convexHull(cv2.findNonZero(neon_big)), 255)
 
-        h_l, w_l = closed.shape
-        mask_ff = np.zeros((h_l + 2, w_l + 2), np.uint8)
-        ff_img = closed.copy()
-        cv2.floodFill(ff_img, mask_ff, (0, 0), 128)
-        cv2.floodFill(ff_img, mask_ff, (w_l - 1, 0), 128)
-        cv2.floodFill(ff_img, mask_ff, (0, h_l - 1), 128)
-        cv2.floodFill(ff_img, mask_ff, (w_l - 1, h_l - 1), 128)
+        # 2. "UFC HIGHLIGHTS" yozuv bloki: logoning pastki yarmidagi eng katta yorqin qism (ichki teshiklari to'ldiriladi)
+        body = (img.max(axis=2) > 40).astype(np.uint8) * 255
+        body = cv2.morphologyEx(body, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+        body[: int(h_l * 0.53)] = 0
+        n, labels, stats, _ = cv2.connectedComponentsWithStats(body)
+        text = np.zeros_like(body)
+        if n > 1:
+            text[labels == 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))] = 255
+        text = cv2.morphologyEx(text, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
+        contours, _ = cv2.findContours(text, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        cv2.drawContours(text, contours, -1, 255, -1)
 
-        fg_mask = np.where(ff_img == 128, 0, 255).astype(np.uint8)
-        fg_mask = cv2.GaussianBlur(fg_mask, (5, 5), 0)
-
-        arr[:, :, 3] = fg_mask
-        clean_logo = Image.fromarray(arr.astype(np.uint8), "RGBA")
+        alpha = cv2.GaussianBlur(np.maximum(triangle, text), (5, 5), 0)
+        rgba = cv2.cvtColor(img, cv2.COLOR_BGR2RGBA)
+        rgba[:, :, 3] = alpha
+        clean_logo = Image.fromarray(rgba, "RGBA")
         bbox = clean_logo.getbbox()
         if bbox:
             clean_logo = clean_logo.crop(bbox)
@@ -120,47 +130,28 @@ class UFCPipeline:
 
     def get_overlay_png(self) -> str:
         """
-        1080x1920 o'lchamli tayyor overlay:
-        - Pastki qismda (y=1472..1920) KO.Library yozuvini to'liq berkituvchi qoramtir-shaffof fon;
-        - Markazda (x=200, y=1345, 680x555) 3D Variant 1 (UFC HIGHLIGHTS) logotipi:
-          uning qizil neon cho'qqisi pastki chegara chizig'idan (y=1472) yuqoriga chiqib turadi.
+        1080x1920 o'lchamli tayyor overlay: faqat uchburchak 3D (UFC HIGHLIGHTS) logotipi, atrofida qora fon yoki soya yo'q.
+        Logo pastki qismdagi (xiralashtirilgan) KO.Library logotipi ustiga, proporsiyasi buzilmagan holda qo'yiladi.
         """
         if os.path.exists(self.overlay_cache) and os.path.getsize(self.overlay_cache) > 20_000:
             return self.overlay_cache
 
-        logo_png = self.ensure_transparent_logo()
-        clean_logo = Image.open(logo_png).convert("RGBA")
-
+        clean_logo = Image.open(self.ensure_transparent_logo()).convert("RGBA")
         canvas = Image.new("RGBA", (CANVAS_W, CANVAS_H), (0, 0, 0, 0))
-        canvas_arr = np.zeros((CANVAS_H, CANVAS_W, 4), dtype=np.uint8)
-
-        # Pastki blur qismidagi KO.Library yozuvini berkitish uchun yumshoq qora vignette (y=1465..1920)
-        for y in range(1455, CANVAS_H):
-            t = min(1.0, (y - 1455) / 45.0)
-            alpha = int(248 * t)
-            canvas_arr[y, :, 3] = alpha
-
-        canvas = Image.fromarray(canvas_arr, "RGBA")
-
-        target_w, target_h = 680, 555
+        target_w = 460
+        target_h = int(clean_logo.height * target_w / clean_logo.width)
         logo_resized = clean_logo.resize((target_w, target_h), Image.Resampling.LANCZOS)
         pos_x = (CANVAS_W - target_w) // 2
-        pos_y = 1345
-
-        # Qizil arka atrofini to'liq yopuvchi qora soya qatlami
-        sh_arr = np.array(logo_resized)
-        sh_alpha = sh_arr[:, :, 3]
-        sh_dilated = cv2.dilate(sh_alpha, np.ones((29, 29), np.uint8), iterations=1)
-        sh_blurred = cv2.GaussianBlur(sh_dilated, (35, 35), 0)
-        shadow_arr = np.zeros((target_h, target_w, 4), dtype=np.uint8)
-        shadow_arr[:, :, 3] = np.clip(sh_blurred.astype(np.float32) * 0.98, 0, 255).astype(np.uint8)
-        shadow_img = Image.fromarray(shadow_arr, "RGBA")
-
-        canvas.paste(shadow_img, (pos_x, pos_y), shadow_img)
+        pos_y = CANVAS_H - target_h - 25
         canvas.paste(logo_resized, (pos_x, pos_y), logo_resized)
-
         canvas.save(self.overlay_cache, "PNG")
         return self.overlay_cache
+
+    def blur_boxes(self) -> list[list[int]]:
+        """1080x1920 kadrdagi begona kanal (KO.Library) yozuvlari joylari: [x, y, w, h]. Ular qora bilan emas, xiralashtirib yopiladi.
+        - footage ichidagi kichik "Ko.Library" suv belgisi;
+        - pastki qismdagi katta KO.Library logotipi (ustiga bizning logo tushadi)."""
+        return self.config.get("ufc_blur_boxes", [[450, 1245, 180, 80], [220, 1480, 640, 410]])
 
     # ------------------------------------------------------------------ Yuklab olish va Meta
     def download_and_meta(self, video_id: str, url: str = "") -> tuple[str, dict]:
@@ -269,11 +260,18 @@ Javobni FAQAT JSON formatida qaytar: {{"caption": "..."}}"""
             )
         else:
             # Manba 9:16 vertikal Short -> 1080x1920 ga moslab, pastki chegara ustiga 3D logo qo'yish
+            # Begona kanal yozuvlari xiralashtiriladi (crop -> boxblur -> joyiga qaytarish), keyin logo qo'yiladi
+            boxes = self.blur_boxes()
+            labels = "".join(f"[c{i}]" for i in range(len(boxes)))
             vf = (
                 f"[0:v]scale={CANVAS_W}:{CANVAS_H}:force_original_aspect_ratio=decrease,"
-                f"pad={CANVAS_W}:{CANVAS_H}:(ow-iw)/2:(oh-ih)/2:black,setsar=1[bg];"
-                f"[bg][1:v]overlay=0:0[v]"
+                f"pad={CANVAS_W}:{CANVAS_H}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,split={len(boxes) + 1}[b0]{labels};"
             )
+            for i, (x, y, bw, bh) in enumerate(boxes):
+                radius = max(2, min(20, bh // 4 - 1))
+                vf += f"[c{i}]crop={bw}:{bh}:{x}:{y},boxblur={radius}:3[bl{i}];"
+                vf += f"[b{i}][bl{i}]overlay={x}:{y}[b{i + 1}];"
+            vf += f"[b{len(boxes)}][1:v]overlay=0:0[v]"
 
         subprocess.run([
             "ffmpeg", "-y", "-i", raw_path, "-i", overlay_path,

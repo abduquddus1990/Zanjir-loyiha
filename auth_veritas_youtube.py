@@ -3,12 +3,13 @@
 Ishlatilishi (shu noutbukda, brauzer ochiladi):
     python auth_veritas_youtube.py
 
-Google hisobingizga kirganingizda "Veritas Cosmica" kanalini tanlang
-(bir nechta brend kanal ko'rsatilsa). Natija veritas_youtube_token.pickle
-fayliga saqlanadi - boshqa hech qanday token faylga tegmaydi.
+Google hisobingizga kirganingizda "Veritas Cosmica" kanalini tanlang.
+Natija veritas_youtube_token.pickle fayliga saqlanadi va avtomatik VPS ga yuklanadi.
 """
 import os
+import sys
 import pickle
+import subprocess
 import webbrowser
 from google_auth_oauthlib.flow import InstalledAppFlow
 import wsgiref.simple_server
@@ -17,6 +18,7 @@ from google_auth_oauthlib.flow import _RedirectWSGIApp, _WSGIRequestHandler
 base_dir = r"C:\Zanjir-loyiha"
 client_secrets_file = os.path.join(base_dir, "client_secret.json")
 token_pickle = os.path.join(base_dir, "veritas_youtube_token.pickle")
+key_path = r"C:\Users\Surface\Downloads\ssh-key-2026-08-19.key"
 
 SCOPES = [
     "https://www.googleapis.com/auth/youtube.upload",
@@ -24,10 +26,50 @@ SCOPES = [
 ]
 
 
+def sync_to_vps():
+    if not os.path.exists(key_path) or not os.path.exists(token_pickle):
+        print(f"⚠️ VPS kaliti yoki token fayli topilmadi: {key_path}")
+        return
+    print("\n🚀 Token VPS ga nusxalanmoqda...", flush=True)
+    cmd_scp = [
+        "scp", "-i", key_path, "-o", "StrictHostKeyChecking=no",
+        token_pickle, "ubuntu@193.123.67.7:/home/ubuntu/Zanjir-loyiha/veritas_youtube_token.pickle"
+    ]
+    try:
+        res = subprocess.run(cmd_scp, capture_output=True, text=True, timeout=10)
+    except Exception as e:
+        print(f"⚠️ VPS ga ulanish vaqti tugadi (server o'chiq bo'lishi mumkin): {e}", flush=True)
+        return
+    if res.returncode == 0:
+        print("✅ veritas_youtube_token.pickle VPS ga muvaffaqiyatli yuklandi!", flush=True)
+        remote_py = (
+            "import json; "
+            "p = '/home/ubuntu/Zanjir-loyiha/data/bot_controls.json'; "
+            "d = json.load(open(p)); "
+            "d['veritas_youtube_enabled'] = True; "
+            "json.dump(d, open(p, 'w'), indent=2)"
+        )
+        cmd_ssh = [
+            "ssh", "-i", key_path, "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=5",
+            "ubuntu@193.123.67.7",
+            f"python3 -c \"{remote_py}\" && sudo systemctl restart zanjir-scheduler.service"
+        ]
+        try:
+            sub_res = subprocess.run(cmd_ssh, capture_output=True, text=True, timeout=10)
+            if sub_res.returncode == 0:
+                print("🎉 VPS da veritas_youtube_enabled=True yoqildi va zanjir-scheduler qayta ishga tushirildi!", flush=True)
+            else:
+                print(f"⚠️ VPS sozlamasini yangilashda xatolik: {sub_res.stderr}", flush=True)
+        except Exception as e:
+            print(f"⚠️ VPS ga ulanishda xatolik: {e}", flush=True)
+    else:
+        print(f"⚠️ Tokenni VPS ga yuklashda xatolik: {res.stderr}", flush=True)
+
+
 def authenticate_veritas_youtube():
     flow = InstalledAppFlow.from_client_secrets_file(client_secrets_file, SCOPES)
 
-    port = 8080
+    port = 8085
     host = "localhost"
     flow.redirect_uri = f"http://{host}:{port}/"
 
@@ -38,7 +80,7 @@ def authenticate_veritas_youtube():
     <head><title>Veritas Cosmica YouTube Avtorizatsiya Muvaffaqiyatli</title></head>
     <body style="font-family: Arial, sans-serif; text-align: center; padding-top: 50px;">
         <h1 style="color: #27ae60;">Avtorizatsiya muvaffaqiyatli yakunlandi!</h1>
-        <p style="font-size: 18px;">Ushbu sahifani yopishingiz mumkin.</p>
+        <p style="font-size: 18px;">Ushbu sahifani yopishingiz mumkin. Token avtomatik serverga yuklanadi.</p>
     </body>
     </html>
     """
@@ -56,7 +98,7 @@ def authenticate_veritas_youtube():
     except Exception as e:
         print(f"Brauzerni avtomatik ochib bo'lmadi: {e}", flush=True)
 
-    print("Google ruxsatini kutmoqda (localhost:8080)...", flush=True)
+    print(f"Google ruxsatini kutmoqda (localhost:{port})...", flush=True)
     while not wsgi_app.last_request_uri or "code=" not in wsgi_app.last_request_uri:
         local_server.handle_request()
 
@@ -85,6 +127,7 @@ def authenticate_veritas_youtube():
     except Exception as e:
         print(f"Kanal ma'lumotlarini olishda xatolik: {e}", flush=True)
 
+    sync_to_vps()
     return True
 
 

@@ -9,6 +9,7 @@ User=ubuntu
 WorkingDirectory=/home/ubuntu/Zanjir-loyiha
 Environment=PYTHONIOENCODING=utf-8
 Environment=PYTHONUNBUFFERED=1
+Environment="PATH=/home/ubuntu/Zanjir-loyiha/venv/bin:/usr/local/bin:/usr/bin:/bin"
 ExecStart=/home/ubuntu/Zanjir-loyiha/venv/bin/python -u telegram_admin_bot.py
 Restart=always
 RestartSec=10

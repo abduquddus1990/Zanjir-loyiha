@@ -120,6 +120,14 @@ class DailyScheduler:
             if now_time >= u_slot:
                 self.executed_slots_today.add(f"{self.current_day_str}_ufc_{u_slot}")
 
+        # Instagram reels -> RetroFootball YouTube (tarjimasiz qayta joylash)
+        from modules.ig_repost import IGRepostYouTube
+        self.ig_repost = IGRepostYouTube(base_dir=self.base_dir, youtube_uploader=self.youtube_uploader)
+        self.ig_repost_schedule = self.config.get("ig_repost_schedule", ["11:00", "19:00"])
+        for r_slot in self.ig_repost_schedule:
+            if now_time >= r_slot:
+                self.executed_slots_today.add(f"{self.current_day_str}_repost_{r_slot}")
+
     def _load_config(self) -> dict:
         if os.path.exists(self.config_path):
             with open(self.config_path, "r", encoding="utf-8") as f:
@@ -216,7 +224,7 @@ class DailyScheduler:
 
     def ensure_koinot_queue(self):
         try:
-            added = self.koinot_pipeline.ensure_queue(min_queued=6, max_new=3)  # 2 kunlik zaxira (kuniga 3 ta post)
+            added = self.koinot_pipeline.ensure_queue(min_queued=10, max_new=5)  # 5 kunlik zaxira (har doim navbat to'la)
             if added:
                 with sqlite3.connect(self.koinot_db_path, timeout=30.0) as conn:
                     rows = conn.execute(
@@ -229,6 +237,8 @@ class DailyScheduler:
             print(f"⚠️ Koinot navbatini to'ldirish xatoligi: {e}", flush=True)
 
     def ensure_ufc_queue(self):
+        if not read_controls().get("ufc_enabled", True):
+            return  # kanal pauzada - yangi Shorts yuklab olinmaydi va montaj qilinmaydi
         try:
             added = self.ufc_pipeline.ensure_queue(min_queued=4, max_new=2)
             if added:
@@ -574,12 +584,47 @@ class DailyScheduler:
                     """, (yt_id, post["id"]))
                     conn.commit()
                     print(f"🎉 @veritascosmica YouTube Shorts muvaffaqiyatli nashr etildi! (https://youtube.com/shorts/{yt_id})", flush=True)
-                    self._notify_admin(f"🪐 @veritascosmica YouTube'ga yuklandi\n📌 {title}\nhttps://youtube.com/shorts/{yt_id}")
+
+                    pinned_comment = self._generate_veritas_pinned_comment(title, caption)
+                    notify_msg = (
+                        f"🪐 <b>@veritascosmica YouTube'ga yuklandi!</b>\n\n"
+                        f"📌 <b>Nomi:</b> {title}\n"
+                        f"🔗 https://youtube.com/shorts/{yt_id}\n\n"
+                        f"💬 <b>Pinned Comment (Biriktirilgan izoh) uchun tayyor savol:</b>\n"
+                        f"<code>{pinned_comment}</code>\n\n"
+                        f"<i>(Matn ustiga bosing, nusxalanadi — Shorts ostiga qo'yib, Pin qiling)</i>"
+                    )
+                    self._notify_admin(notify_msg)
                     return True
                 print("⚠️ @veritascosmica YouTube yuklash natija qaytarmadi.", flush=True)
             except Exception as e:
                 print(f"⚠️ @veritascosmica YouTube yuklashda xatolik: {e}", flush=True)
         return False
+
+    def _generate_veritas_pinned_comment(self, title: str, caption: str) -> str:
+        """Veritas Cosmica shortslari ostiga qo'yish uchun bahsli va qiziqarli savol yaratadi"""
+        api_key = self.config.get("gemini_api_key")
+        if api_key:
+            try:
+                import re
+                from modules.gemini_client import GeminiClient
+                if not hasattr(self, "_gemini"):
+                    self._gemini = GeminiClient(api_key, self.config.get("gemini_models"))
+                prompt = (
+                    f"Create an engaging, thought-provoking 1-sentence discussion question in English for YouTube Shorts audience "
+                    f"(target audience: USA, India, UAE). The video title is: '{title}'.\n"
+                    f"The question should ignite curiosity or friendly debate in the comments section.\n"
+                    f"Keep it under 110 characters, end with a pointing-down emoji 👇.\n"
+                    f"Return JSON: {{\"pinned_comment\": \"your question\"}}"
+                )
+                res = self._gemini.json([prompt], lite=True)
+                comment = res.get("pinned_comment", "").strip()
+                if comment and len(comment) >= 15:
+                    return comment
+            except Exception as e:
+                print(f"⚠️ Gemini pinned comment xatoligi: {e}", flush=True)
+
+        return "What is your honest theory on this? Share your thoughts below! 👇"
 
     def publish_koinot_carousel(self) -> bool:
         """Navbatdagi kosmik karuselni @koinotsari'ga joylaydi. Joylansa yoki navbat bo'sh bo'lsa True."""
@@ -588,15 +633,79 @@ class DailyScheduler:
             return True
         from modules.space_carousel import SpaceCarousel
 
+        manual = read_controls().get("koinot_instagram_manual", False)
+        sc = SpaceCarousel(base_dir=self.base_dir)
+
+        if manual:
+            with sqlite3.connect(sc.db_path) as conn:
+                conn.row_factory = sqlite3.Row
+                rows = conn.execute(
+                    "SELECT code, slides, caption, status FROM carousel_posts WHERE status IN ('pending', 'ready') ORDER BY added_at, rowid LIMIT 3"
+                ).fetchall()
+            if not rows:
+                print("ℹ️ @koinotsari karusel navbati bo'sh.", flush=True)
+                return True
+            for r in rows:
+                code = r["code"]
+                try:
+                    sc.build(code)
+                except Exception as e:
+                    print(f"⚠️ Karusel {code} tayyorlanmadi: {e}", flush=True)
+                    with sqlite3.connect(sc.db_path) as conn:
+                        conn.execute("UPDATE carousel_posts SET status = 'failed', error = ? WHERE code = ?", (str(e)[:500], code))
+                    continue
+                with sqlite3.connect(sc.db_path) as conn:
+                    post = conn.execute("SELECT slides, caption FROM carousel_posts WHERE code = ?", (code,)).fetchone()
+                if not post or not post[0]:
+                    continue
+                slides = json.loads(post[0])
+                caption = post[1] or ""
+                title_text = f"🖼 @koinotsari Karusel (qo'lda joylash):\n📌 Post: {code}"
+                if self._send_admin_album(slides, title_text, caption):
+                    with sqlite3.connect(sc.db_path) as conn:
+                        conn.execute("UPDATE carousel_posts SET status = 'posted', posted_at = CURRENT_TIMESTAMP WHERE code = ?", (code,))
+                        conn.commit()
+                    print(f"📲 @koinotsari karuseli adminga yuborildi: {code}", flush=True)
+                    self._notify_admin(f"🖼 @koinotsari karusel ({code}) Telegram botga muvaffaqiyatli yuborildi!")
+                    return True
+                return False
+
         try:
-            media_id = SpaceCarousel(base_dir=self.base_dir).publish_next()
+            media_id = sc.publish_next()
         except Exception as e:
             print(f"⚠️ @koinotsari karusel yuklash xatoligi: {e}", flush=True)
+            # Instagram bloklagan taqdirda adminga yuborish
+            with sqlite3.connect(sc.db_path) as conn:
+                conn.row_factory = sqlite3.Row
+                post = conn.execute("SELECT code, slides, caption FROM carousel_posts WHERE status = 'ready' LIMIT 1").fetchone()
+            if post and post["slides"]:
+                slides = json.loads(post["slides"])
+                if self._send_admin_album(slides, f"🖼 @koinotsari Karusel (Instagram xatosi sababli adminga yuborildi):\n📌 Post: {post['code']}", post["caption"] or ""):
+                    with sqlite3.connect(sc.db_path) as conn:
+                        conn.execute("UPDATE carousel_posts SET status = 'posted', posted_at = CURRENT_TIMESTAMP WHERE code = ?", (post["code"],))
+                        conn.commit()
+                    self._notify_admin(f"🖼 @koinotsari karusel Telegram botga yuborildi!")
+                    return True
             return False
         if media_id:
             self._notify_admin(f"🖼 @koinotsari karusel joylandi (Media ID: {media_id})")
         else:
             print("ℹ️ @koinotsari karusel navbati bo'sh.", flush=True)
+        return True
+
+    def publish_ig_repost(self, slot_name: str) -> bool:
+        """Instagram manbasidagi navbatdagi reelni RetroFootball YouTube kanaliga o'zgarishsiz joylaydi."""
+        if not read_controls().get("ig_repost_youtube_enabled", True):
+            print("⏸ ig_repost_youtube_enabled=false (Telegram bot orqali pauza qilingan), o'tkazib yuborildi.", flush=True)
+            return True
+        print(f"\n📺 [{slot_name} Seansi] Instagram -> RetroFootball YouTube repost...", flush=True)
+        yt_id = self.ig_repost.publish_next()
+        if not yt_id:
+            print("ℹ️ Repost uchun yangi reel topilmadi.", flush=True)
+            self._alert_once("empty_repost", f"🚫 Repost YouTube: {slot_name} slotida yangi reel topilmadi - manba tugagan bo'lishi mumkin.")
+            return True
+        print(f"🎉 Repost YouTube'ga joylandi: https://youtube.com/shorts/{yt_id}", flush=True)
+        self._notify_admin(f"📺 Repost RetroFootball YouTube'ga joylandi\nhttps://youtube.com/shorts/{yt_id}")
         return True
 
     def publish_ufc_post(self, slot_name: str) -> bool:
@@ -668,8 +777,13 @@ class DailyScheduler:
             chat_id = self.config.get("telegram_chat_id")
             if not token or not chat_id:
                 return
-            requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
-                           data={"chat_id": chat_id, "text": text}, timeout=15)
+            data = {"chat_id": chat_id, "text": text, "parse_mode": "HTML"}
+            res = requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
+                                data=data, timeout=15).json()
+            if not res.get("ok"):
+                data.pop("parse_mode", None)
+                requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
+                              data=data, timeout=15)
         except Exception as e:
             print(f"⚠️ Admin xabari yuborilmadi: {e}", flush=True)
 
@@ -733,22 +847,75 @@ class DailyScheduler:
 
     def _send_admin_video(self, video_path: str, title_text: str, caption: str) -> bool:
         """Videoni va (nusxalash qulay bo'lishi uchun alohida xabarda) izohni adminga yuboradi."""
+        token = self.config.get("telegram_bot_token")
+        chat_id = self.config.get("telegram_chat_id")
+        filename = os.path.basename(video_path)
+        for attempt in range(2):
+            try:
+                import requests
+                with open(video_path, "rb") as f:
+                    r = requests.post(f"https://api.telegram.org/bot{token}/sendVideo",
+                                      data={"chat_id": chat_id, "caption": title_text, "supports_streaming": "true"},
+                                      files={"video": (filename, f, "video/mp4")}, timeout=300).json()
+                if not r.get("ok"):
+                    print(f"⚠️ Adminga video yuborilmadi: {r.get('description')}", flush=True)
+                    return False
+                requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
+                              data={"chat_id": chat_id, "text": caption}, timeout=30)
+                return True
+            except Exception as e:
+                print(f"⚠️ Adminga video yuborishda urinish {attempt+1} xatosi: {e}", flush=True)
+                time.sleep(3)
+        return False
+
+    def _send_admin_album(self, photo_paths: list, title_text: str, caption: str) -> bool:
+        """Karusel slaydlarini albom qilib va nusxalash oson bo'lishi uchun izohni alohida xabarda adminga yuboradi."""
+        token = self.config.get("telegram_bot_token")
+        chat_id = self.config.get("telegram_chat_id")
+        if not token or not chat_id or not photo_paths:
+            return False
+        import requests
+        import json
+        media = []
+        files = {}
+        file_handles = []
         try:
-            import requests
-            token = self.config.get("telegram_bot_token")
-            chat_id = self.config.get("telegram_chat_id")
-            with open(video_path, "rb") as f:
-                r = requests.post(f"https://api.telegram.org/bot{token}/sendVideo",
-                                  data={"chat_id": chat_id, "caption": title_text, "supports_streaming": "true"},
-                                  files={"video": f}, timeout=180).json()
-            if not r.get("ok"):
-                print(f"⚠️ Adminga video yuborilmadi: {r.get('description')}", flush=True)
+            for i, p in enumerate(photo_paths):
+                if not os.path.exists(p):
+                    continue
+                fh = open(p, "rb")
+                file_handles.append(fh)
+                field = f"photo_{i}"
+                files[field] = fh
+                item = {"type": "photo", "media": f"attach://{field}"}
+                if i == 0:
+                    item["caption"] = title_text[:1024]
+                media.append(item)
+            if not media:
                 return False
-            requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
-                          data={"chat_id": chat_id, "text": caption}, timeout=30)
+            r = requests.post(
+                f"https://api.telegram.org/bot{token}/sendMediaGroup",
+                data={"chat_id": chat_id, "media": json.dumps(media)},
+                files=files, timeout=120
+            ).json()
+            for fh in file_handles:
+                fh.close()
+            if not r.get("ok"):
+                print(f"⚠️ Adminga karusel albomi yuborilmadi: {r.get('description')}", flush=True)
+                return False
+            if caption:
+                requests.post(
+                    f"https://api.telegram.org/bot{token}/sendMessage",
+                    data={"chat_id": chat_id, "text": caption[:4096]}, timeout=30
+                )
             return True
         except Exception as e:
-            print(f"⚠️ Adminga video yuborilmadi: {e}", flush=True)
+            for fh in file_handles:
+                try:
+                    fh.close()
+                except Exception:
+                    pass
+            print(f"⚠️ Adminga karusel yuborishda xatolik: {e}", flush=True)
             return False
 
     def _acquire_single_instance_lock(self):
@@ -883,6 +1050,17 @@ class DailyScheduler:
                     except Exception as e:
                         print(f"⚠️ @ufc_hlights Instagram yuklash xatoligi: {e}", flush=True)
                     self._slot_result(u_slot_key, bool(ok_ufc))
+
+            # 9. Instagram reels -> RetroFootball YouTube (tarjimasiz)
+            for r_slot in self.ig_repost_schedule:
+                r_slot_key = f"{today_str}_repost_{r_slot}"
+                if time_str >= r_slot and self._slot_ready(r_slot_key):
+                    ok_repost = False
+                    try:
+                        ok_repost = self.publish_ig_repost(r_slot)
+                    except Exception as e:
+                        print(f"⚠️ Repost YouTube xatoligi: {e}", flush=True)
+                    self._slot_result(r_slot_key, bool(ok_repost))
 
             time.sleep(30)
 

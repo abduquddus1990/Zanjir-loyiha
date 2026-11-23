@@ -34,3 +34,7 @@ cookies*.txt
 # Litsenziyali musiqa fayllari (credits.json gitda qoladi)
 music/licensed/*.mp3
 logs/
+
+# Katta deploy arxivlari va ochiq parolli skriptlar
+*.tar.gz
+koinot_login.py

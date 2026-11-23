@@ -81,13 +81,19 @@ class ChannelMirror:
                     media_type TEXT,
                     media_count INTEGER,
                     posted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    status TEXT DEFAULT 'posted'
+                    status TEXT DEFAULT 'posted',
+                    target_channel TEXT,
+                    target_message_id INTEGER
                 )
             """)
             cursor.execute("PRAGMA table_info(telegram_mirrored_posts)")
             cols = [c[1] for c in cursor.fetchall()]
             if "content_hash" not in cols:
                 cursor.execute("ALTER TABLE telegram_mirrored_posts ADD COLUMN content_hash TEXT")
+            if "target_channel" not in cols:
+                cursor.execute("ALTER TABLE telegram_mirrored_posts ADD COLUMN target_channel TEXT")
+            if "target_message_id" not in cols:
+                cursor.execute("ALTER TABLE telegram_mirrored_posts ADD COLUMN target_message_id INTEGER")
             conn.commit()
 
     def is_posted(self, post_id: str, content_hash: str = "") -> bool:
@@ -102,14 +108,14 @@ class ChannelMirror:
                     return True
             return False
 
-    def mark_as_posted(self, post_id: str, content_hash: str, raw_text: str, translated_text: str, media_type: str, media_count: int):
+    def mark_as_posted(self, post_id: str, content_hash: str, raw_text: str, translated_text: str, media_type: str, media_count: int, status: str = 'posted', target_channel: str = '', target_message_id: int = 0):
         with sqlite3.connect(self.db_path, timeout=30.0) as conn:
             cursor = conn.cursor()
             cursor.execute("""
                 INSERT OR REPLACE INTO telegram_mirrored_posts 
-                (post_id, content_hash, raw_text, translated_text, media_type, media_count, posted_at, status)
-                VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, 'posted')
-            """, (post_id, content_hash, raw_text, translated_text, media_type, media_count))
+                (post_id, content_hash, raw_text, translated_text, media_type, media_count, posted_at, status, target_channel, target_message_id)
+                VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?)
+            """, (post_id, content_hash, raw_text, translated_text, media_type, media_count, status, target_channel, target_message_id))
             conn.commit()
 
     def translate_ru_to_uz(self, text: str) -> str:
@@ -177,9 +183,106 @@ TALABLAR:
             except Exception as e:
                 print(f"⚠️ Gemini tarjima xatoligi: {str(e)[:160]}", flush=True)
 
-        # TZ 5-bo'lim (Strict Fail-Safe): Google Translate zaxirasi olib tashlandi - u "so'zma-so'z", chala
-        # va noto'g'ri (masalan 1-shaxsga o'tgan) tarjimalar berardi. Gemini ishlamasa post tashlab ketiladi.
+        # Gemini ishlamasa yoki xato bersa -> Google Translate zaxirasi orqali tarjima qilish
+        try:
+            url = "https://translate.googleapis.com/translate_a/single"
+            params = {"client": "gtx", "sl": "ru", "tl": "uz", "dt": "t", "q": cleaned}
+            headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+            res = requests.get(url, params=params, headers=headers, timeout=15)
+            if res.status_code == 200:
+                res_data = res.json()
+                tr_text = "".join([part[0] for part in res_data[0] if part[0]]).strip()
+                if tr_text and len(tr_text) >= 3:
+                    for _ in range(2):
+                        tr_text = html.unescape(tr_text)
+                    tr_text = re.sub(r'&#(\d+);', lambda m: chr(int(m.group(1))), tr_text)
+                    tr_text = re.sub(r'[\U000E0020-\U000E007F]', '', tr_text)
+                    tr_text = tr_text.replace("&quot;", '"').replace("&amp;", '&').replace("&lt;", '<').replace("&gt;", '>')
+                    return tr_text
+        except Exception as e:
+            print(f"⚠️ Google Translate zaxira tarjima xatoligi: {e}", flush=True)
+
         return ""
+
+    def is_match_score_or_ad(self, text: str) -> tuple[bool, str]:
+        """Futbol o'yinlari hisobi, jonli natijalar va har qanday reklamalarni aniqlash"""
+        if not text:
+            return False, ""
+        t = text.lower()
+
+        # 1. BUKMEKER, STAVKA, KAZINO, KRIPTO
+        bet_keywords = [
+            "1xbet", "1win", "melbet", "mostbet", "parimatch", "linebet", "fonbet", "betandreas", "betcity",
+            "stavka", "ставка", "ставки", "stavkalar", "stavkasi", "promokod", "промокод", "promo code",
+            "pul tikish", "depozit", "kazino", "казино", "casino", "kripto", "крипта", "binance",
+            "koeffitsient", "prognoz", "prognozlar"
+        ]
+        for kw in bet_keywords:
+            if re.search(r'\b' + re.escape(kw) + r'\b', t):
+                return True, f"Bukmeker/Stavka: {kw}"
+
+        # 2. KONKURSLAR, GIVEAWAYLAR, SOVRINLI O'YINLAR
+        giveaway_keywords = [
+            "konkurs", "конкурс", "giveaway", "гивевей", "розыгрыш", "yutuqli o'yin", "yutuqli", 
+            "sovrin", "tanlovimiz", "o'ynaladigan tanlov", "futbolka.*o'ynal", "futbolkasi o'ynal", 
+            "futbolka.*yutib", "50 ta futbolka", "50 футболок", "итоги нашего конкурса", "участвовать",
+            "розыгрыша", "розыгрыше"
+        ]
+        for kw in giveaway_keywords:
+            if re.search(kw, t):
+                return True, f"Konkurs/Giveaway: {kw}"
+
+        # 3. BEGONA KANALLAR REKLAMASI VA HOMIY POSTLAR
+        promo_keywords = [
+            "подпишись", "подписывайся", "yangi kanalimiz", "yangi kanal", "новый канал", 
+            "kanalimizga xush kelibsiz", "shinamgina", "фембой", "femboy", "pereydi v kanal", 
+            "перейти в канал", "homiy", "sponsor", "спонсор", "на правах рекламы", "реклама",
+            "партнерский", "hamkorimiz"
+        ]
+        for kw in promo_keywords:
+            if kw in t:
+                # Tarixiy kontekst istisnosi (masalan, Raul 1997-yilgi FIFA roligida)
+                if kw == "реклама" or kw == "reklama":
+                    if any(x in t for x in ["fifa", "butsa", "rolik", "video", "surat"]) and ("t.me" not in t and "obuna" not in t):
+                        continue
+                return True, f"Begona kanal/Reklama: {kw}"
+
+        # 4. HAVOLALAR VA TAKLIFLAR
+        if re.search(r'https?://t\.me/\S+', text) or re.search(r't\.me/\S+', text):
+            if not ("retrofootball" in text.lower() or "romanouzb" in text.lower()):
+                return True, "Begona Telegram havola"
+
+        # 5. O'YIN HISOBI (MATCH SCORES, LIVE RESULTS, STARTING LINEUPS, GOALS)
+        # A) Boshlang'ich tarkiblar (Lineups)
+        if any(k in t for k in ["boshlang'ich tarkib", "boshlang’ich tarkib", "asosiy tarkiblar", "стартовые составы", "стартовый состав"]):
+            return True, "O'yin tarkibi / Lineup"
+
+        # B) Gol va jonli efir xabarlari (GOOOOL, 68' DOKU...)
+        if re.search(r'\b(го+л|go+l)\b', t):
+            if re.search(r'\b\d+\s*[-:]\s*\d+\b', t) or re.search(r"\b\d+['’`]?\s*(daqiq|daqiqa|мин|минут)", t):
+                return True, "Jonli gol xabari"
+
+        # C) Match hisoblari (e.g. Manchester Siti 3:0 Liverpul, FT:, HT:, Hisob:)
+        score_match = re.search(r'\b(\d+)\s*[-:]\s*(\d+)\b', t)
+        if score_match:
+            score_indicators = [
+                "hisob:", "hisob", "счет:", "счёт:", "счет", "счёт", "ft:", "ht:", 
+                "live", "taym", "тайм", "o'yin tugadi", "o'yin yakunlandi", "o’yin tugadi",
+                "матч окончен", "финальный свисток", "перерыв", "tanaffus", 
+                "durang", "g'alaba qozondi", "mag'lub etdi", "mag'lubiyatga uchradi",
+                "все голы будут в режиме live", "barcha gollar rejimda", "barcha gollar live"
+            ]
+            d1, d2 = int(score_match.group(1)), int(score_match.group(2))
+            if d1 <= 15 and d2 <= 15:
+                for ind in score_indicators:
+                    if ind in t:
+                        return True, f"O'yin hisobi / Natijasi: {ind} ({d1}-{d2})"
+
+        # D) Maxsus Romano formatidagi jonli o'yin xabarlari
+        if any(k in t for k in ["barcha gollar rejimda", "все голы будут в режиме live", "barcha gollar live"]):
+            return True, "Romano jonli o'yin translyatsiyasi"
+
+        return False, ""
 
     def format_caption(self, translated_text: str, footer_type: str = "retro", target_channel: str = "@retrofootball_official") -> str:
         """Kanalning rasmiy brend footerini qo'shadi"""
@@ -353,9 +456,23 @@ TALABLAR:
                     if not raw_text or len(raw_text.strip()) < 3:
                         continue
 
+                    # 1-BOSQICH: Asl matnda o'yin hisobi yoki reklama tekshiruvi
+                    is_score_or_ad, reason = self.is_match_score_or_ad(raw_text)
+                    if is_score_or_ad:
+                        print(f"🚫 [{mirror_name}] O'yin hisobi yoki reklama filtri sababli bekor qilindi ({post_id}): {reason}", flush=True)
+                        self.mark_as_posted(post_id, content_hash, raw_text, f"SKIPPED: {reason}", "skipped", 0, status="skipped_ad_or_score", target_channel=target)
+                        continue
+
                     translated_text = self.translate_ru_to_uz(raw_text)
                     if not translated_text or len(translated_text.strip()) < 3:
                         print(f"⚠️ [Telegram Mirror] {post_id} tarjima qilinmagani uchun tashlab ketildi")
+                        continue
+
+                    # 2-BOSQICH: Tarjima qilingan matnda ham o'yin hisobi yoki reklama tekshiruvi
+                    is_score_or_ad, reason = self.is_match_score_or_ad(translated_text)
+                    if is_score_or_ad:
+                        print(f"🚫 [{mirror_name}] O'yin hisobi yoki reklama filtri (tarjimadan so'ng) sababli bekor qilindi ({post_id}): {reason}", flush=True)
+                        self.mark_as_posted(post_id, content_hash, raw_text, f"SKIPPED: {reason}", "skipped", 0, status="skipped_ad_or_score", target_channel=target)
                         continue
 
                     final_caption = self.format_caption(translated_text, footer_type=footer_type, target_channel=target)
@@ -365,13 +482,14 @@ TALABLAR:
                     print(f"\n🔄 [{mirror_name} -> {target}] Yangi izohli post aniqlandi ({post_id}): {translated_text[:60]}...", flush=True)
 
                     success = False
+                    sent_msg_id = 0
                     media_type = "photo"
                     media_count = len(photos) + len(videos)
 
                     if len(photos) == 1 and not videos:
                         tmp_file = self._download_file(photos[0], ".jpg")
                         if tmp_file:
-                            success = self._send_photo(tmp_file, final_caption, target_channel=target)
+                            success, sent_msg_id = self._send_photo(tmp_file, final_caption, target_channel=target)
                             if os.path.exists(tmp_file):
                                 os.remove(tmp_file)
                         media_type = "photo"
@@ -379,7 +497,7 @@ TALABLAR:
                     elif len(videos) == 1 and not photos:
                         tmp_file = self._download_file(videos[0], ".mp4")
                         if tmp_file:
-                            success = self._send_video(tmp_file, final_caption, target_channel=target)
+                            success, sent_msg_id = self._send_video(tmp_file, final_caption, target_channel=target)
                             if os.path.exists(tmp_file):
                                 os.remove(tmp_file)
                         media_type = "video"
@@ -396,7 +514,7 @@ TALABLAR:
                                 media_files.append(("video", f))
 
                         if media_files:
-                            success = self._send_media_group(media_files, final_caption, target_channel=target)
+                            success, sent_msg_id = self._send_media_group(media_files, final_caption, target_channel=target)
                             for _, mf in media_files:
                                 if os.path.exists(mf):
                                     os.remove(mf)
@@ -404,21 +522,21 @@ TALABLAR:
 
                     elif not photos and not videos and raw_text:
                         # Matnli xabar (rasmsiz transfer yangiliklari yoki tezkor xabarlar)
-                        success = self._send_text(final_caption, target_channel=target)
+                        success, sent_msg_id = self._send_text(final_caption, target_channel=target)
                         media_type = "text"
 
                     if success:
-                        self.mark_as_posted(post_id, content_hash, raw_text, translated_text, media_type, media_count)
+                        self.mark_as_posted(post_id, content_hash, raw_text, translated_text, media_type, media_count, status="posted", target_channel=target, target_message_id=sent_msg_id)
                         ch_synced += 1
                         total_synced += 1
-                        print(f"✅ [{mirror_name}] Post muvaffaqiyatli {target} kanaliga joylandi ({post_id})", flush=True)
+                        print(f"✅ [{mirror_name}] Post muvaffaqiyatli {target} kanaliga joylandi ({post_id}, msg_id={sent_msg_id})", flush=True)
                         time.sleep(3)
 
         return total_synced
 
-    def _send_text(self, text: str, target_channel: str = None) -> bool:
+    def _send_text(self, text: str, target_channel: str = None) -> tuple[bool, int]:
         if not text or len(text.strip()) < 10:
-            return False
+            return False, 0
         chat_id = target_channel or self.target_channel
         url = f"https://api.telegram.org/bot{self.bot_token}/sendMessage"
         try:
@@ -432,14 +550,17 @@ TALABLAR:
             if not res.get("ok"):
                 data.pop("parse_mode", None)
                 res = requests.post(url, data=data, timeout=30).json()
-            return res.get("ok", False)
+            if res.get("ok"):
+                msg_id = res.get("result", {}).get("message_id", 0)
+                return True, msg_id
+            return False, 0
         except Exception as e:
             print(f"⚠️ Text xabar yuborish xatoligi ({chat_id}): {e}", flush=True)
-            return False
+            return False, 0
 
-    def _send_photo(self, photo_path: str, caption: str, target_channel: str = None) -> bool:
+    def _send_photo(self, photo_path: str, caption: str, target_channel: str = None) -> tuple[bool, int]:
         if not caption or len(caption.strip()) < 10:
-            return False
+            return False, 0
         chat_id = target_channel or self.target_channel
         url = f"https://api.telegram.org/bot{self.bot_token}/sendPhoto"
         try:
@@ -454,14 +575,17 @@ TALABLAR:
                     f.seek(0)
                     data.pop("parse_mode", None)
                     res = requests.post(url, data=data, files={"photo": f}, timeout=60).json()
-                return res.get("ok", False)
+                if res.get("ok"):
+                    msg_id = res.get("result", {}).get("message_id", 0)
+                    return True, msg_id
+                return False, 0
         except Exception as e:
             print(f"⚠️ Photo yuborish xatoligi ({chat_id}): {e}", flush=True)
-            return False
+            return False, 0
 
-    def _send_video(self, video_path: str, caption: str, target_channel: str = None) -> bool:
+    def _send_video(self, video_path: str, caption: str, target_channel: str = None) -> tuple[bool, int]:
         if not caption or len(caption.strip()) < 10:
-            return False
+            return False, 0
         chat_id = target_channel or self.target_channel
         url = f"https://api.telegram.org/bot{self.bot_token}/sendVideo"
         try:
@@ -477,14 +601,17 @@ TALABLAR:
                     f.seek(0)
                     data.pop("parse_mode", None)
                     res = requests.post(url, data=data, files={"video": f}, timeout=120).json()
-                return res.get("ok", False)
+                if res.get("ok"):
+                    msg_id = res.get("result", {}).get("message_id", 0)
+                    return True, msg_id
+                return False, 0
         except Exception as e:
             print(f"⚠️ Video yuborish xatoligi ({chat_id}): {e}", flush=True)
-            return False
+            return False, 0
 
-    def _send_media_group(self, media_files: list[tuple[str, str]], caption: str, target_channel: str = None) -> bool:
+    def _send_media_group(self, media_files: list[tuple[str, str]], caption: str, target_channel: str = None) -> tuple[bool, int]:
         if not caption or len(caption.strip()) < 10:
-            return False
+            return False, 0
         chat_id = target_channel or self.target_channel
         url = f"https://api.telegram.org/bot{self.bot_token}/sendMediaGroup"
         try:
@@ -509,7 +636,11 @@ TALABLAR:
             res = requests.post(url, data=data, files=files, timeout=120).json()
             for f in files.values():
                 f.close()
-            return res.get("ok", False)
+            if res.get("ok"):
+                result_list = res.get("result", [])
+                msg_id = result_list[0].get("message_id", 0) if isinstance(result_list, list) and result_list else 0
+                return True, msg_id
+            return False, 0
         except Exception as e:
             print(f"⚠️ Media group yuborish xatoligi ({chat_id}): {e}", flush=True)
-            return False
+            return False, 0

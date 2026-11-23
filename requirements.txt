@@ -13,3 +13,5 @@ Pillow
 opencv-python-headless
 numpy
 scipy
+deep-translator
+soundfile

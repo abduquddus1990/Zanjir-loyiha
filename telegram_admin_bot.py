@@ -74,6 +74,8 @@ CHANNEL_ENABLE_KEY = {
     "football_ig": "retrofootball_instagram_enabled",
     "retro_photo": "retro_photo_enabled",
     "mirror": "telegram_mirror_enabled",
+    "repost": "ig_repost_youtube_enabled",
+    "ufc": "ufc_enabled",
 }
 SCHEDULE_CONFIG_KEY = {
     "koinot": "koinot_schedule",
@@ -299,6 +301,7 @@ class AdminBot:
 
     def _post_now_koinot_ig(self) -> str:
         from modules.instagram_direct_uploader import InstagramDirectUploader
+        manual = read_controls().get("koinot_instagram_manual", False)
         with sqlite3.connect(KOINOT_DB, timeout=30.0) as conn:
             conn.row_factory = sqlite3.Row
             c = conn.cursor()
@@ -308,6 +311,20 @@ class AdminBot:
             post = dict(row)
             if not os.path.exists(post["video_path"]):
                 return f"Video fayli topilmadi: {post['video_path']}"
+            if manual:
+                token = self.config.get("telegram_bot_token")
+                chat_id = self.config.get("telegram_chat_id")
+                with open(post["video_path"], "rb") as f:
+                    r = requests.post(f"https://api.telegram.org/bot{token}/sendVideo",
+                                      data={"chat_id": chat_id, "caption": f"📲 @koinotsari uchun qo‘lda joylash:\n📌 {post['video_title']}", "supports_streaming": "true"},
+                                      files={"video": (os.path.basename(post["video_path"]), f, "video/mp4")}, timeout=300).json()
+                if not r.get("ok"):
+                    return f"Video adminga yuborilmadi: {r.get('description')}"
+                requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
+                              data={"chat_id": chat_id, "text": post["caption"]}, timeout=30)
+                c.execute("UPDATE koinot_posts SET status='posted', uploaded_at=CURRENT_TIMESTAMP WHERE id=?", (post["id"],))
+                conn.commit()
+                return f"✅ @koinot_sari videosi adminga yuborildi: {post['video_title']}"
             uploader = InstagramDirectUploader(account_key="koinot_instagram")
             res = uploader.upload_reel(post["video_path"], post["caption"])
             if not res:

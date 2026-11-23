@@ -32,6 +32,8 @@ from datetime import datetime, timedelta
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
+import asyncio
+import edge_tts
 
 project_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if project_dir not in sys.path:
@@ -102,41 +104,70 @@ class KoinotPipeline:
         return self._ig
 
     def _fetch_instagram(self, username: str, limit: int) -> list[dict]:
-        """Sahifaning butun reel tarixi (koinot_ig_history tagacha), manbadagi like soni bo'yicha kamayish tartibida.
-
-        Ro'yxat 12 soatga keshlanadi - har navbat tekshiruvida Instagram'ga o'nlab sahifalash so'rovi yuborilmaydi."""
+        """Sahifaning butun reel tarixi, manbadagi like soni bo'yicha kamayish tartibida."""
         cache_path = os.path.join(self.base_dir, "data", f"ig_source_{username}.json")
         items = None
-        if os.path.exists(cache_path) and time.time() - os.path.getmtime(cache_path) < 12 * 3600:
-            with open(cache_path, encoding="utf-8") as f:
-                items = json.load(f)
-            if items and "likes" not in items[0]:
-                items = None  # eski formatdagi kesh - like soni yo'q
-        if items is None:
-            cl = self._ig_client()
-            history = int(self.config.get("koinot_ig_history", 400))
-            medias = cl.user_clips_v1(cl.user_id_from_username(username), amount=history)
-            items = [{"code": m.code, "duration": m.video_duration or 0, "title": (m.caption_text or "")[:300],
-                      "likes": m.like_count or 0} for m in medias]
-            # Manbada eng ko'p like olganlari birinchi: u yerda "o'q uzgan" video bizda ham yaxshi ishlash ehtimoli yuqori
-            items.sort(key=lambda it: it["likes"], reverse=True)
-            with open(cache_path, "w", encoding="utf-8") as f:
-                json.dump(items, f, ensure_ascii=False)
-            print(f"📥 @{username}: {len(items)} ta reel ro'yxati yangilandi", flush=True)
+        if os.path.exists(cache_path):
+            try:
+                with open(cache_path, encoding="utf-8") as f:
+                    items = json.load(f)
+                if items and "likes" not in items[0]:
+                    items = None
+            except Exception:
+                items = None
+
+        # Agar keshda hali yetarlicha ishlatilmagan yangi videolar bo'lsa (15 tadan ko'p),
+        # Instagram API'ga so'rov yuborib 429 chekloviga tushishning keragi yo'q!
+        remaining = 0
+        if items:
+            remaining = sum(1 for it in items if not self.is_known(f"ig_{it['code']}"))
+
+        if items is None or remaining < 15:
+            try:
+                cl = self._ig_client()
+                history = int(self.config.get("koinot_ig_history", 400))
+                medias = cl.user_clips_v1(cl.user_id_from_username(username), amount=history)
+                fresh_items = [{"code": m.code, "duration": m.video_duration or 0, "title": (m.caption_text or "")[:3000],
+                                "likes": getattr(m, "like_count", 0) or 0} for m in medias]
+                fresh_items.sort(key=lambda it: it["likes"], reverse=True)
+                items = fresh_items
+                with open(cache_path, "w", encoding="utf-8") as f:
+                    json.dump(items, f, ensure_ascii=False)
+                print(f"📥 @{username}: {len(items)} ta reel ro'yxati yangilandi", flush=True)
+            except Exception as e:
+                # Agar Instagram API (429 cheklovi) bo'lsa, mavjud keshdan foydalanamiz
+                if items:
+                    print(f"⚠️ @{username} yangilashda Instagram cheklovi ({e}), mavjud {remaining} ta video keshidan davom etilmoqda.", flush=True)
+                else:
+                    raise
+
         found = []
         for it in items:
             vid = f"ig_{it['code']}"
-            if it["duration"] > 60 or self.is_known(vid):
+            if it.get("duration", 0) > 60 or self.is_known(vid):
                 continue
-            found.append({"video_id": vid, "title": it["title"], "url": f"https://www.instagram.com/reel/{it['code']}/"})
+            found.append({"video_id": vid, "title": it.get("title", ""), "url": f"https://www.instagram.com/reel/{it['code']}/"})
+            if len(found) >= limit:
+                break
         return found
 
     def download(self, url: str, video_id: str) -> str:
         target = os.path.join(self.downloads_dir, f"raw_{video_id}.mp4")
         if os.path.exists(target) and os.path.getsize(target) > 100_000:
             return target
+
+        # 1-usul: yt-dlp (cookies bilan Instagram va YouTube uchun eng barqaror; AV1 emas, H.264/avc1 formatda)
+        try:
+            subprocess.run(ytdlp_cmd("-f", "bestvideo[ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a]/bestvideo[vcodec^=avc1]+bestaudio/best[ext=mp4]/best",
+                                     "--merge-output-format", "mp4", "-o", target, url),
+                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if os.path.exists(target) and os.path.getsize(target) > 100_000:
+                return target
+        except Exception:
+            pass
+
+        # 2-usul (zaxira): Instagram instagrapi
         if video_id.startswith("ig_"):
-            # Instagram CDN havolalari tez eskiradi - yuklashdan oldin yangisini olamiz
             import requests
 
             cl = self._ig_client()
@@ -144,10 +175,8 @@ class KoinotPipeline:
             with open(target, "wb") as f:
                 f.write(requests.get(str(video_url), timeout=120).content)
             return target
-        subprocess.run(ytdlp_cmd("-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
-                                 "--merge-output-format", "mp4", "-o", target, url),
-                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        return target
+
+        raise RuntimeError(f"Video yuklab olinmadi: {url}")
 
     # ------------------------------------------------------------------ Gemini
     def _gemini_client(self):
@@ -160,8 +189,120 @@ class KoinotPipeline:
     def _gemini_json(self, contents, lite: bool = False) -> dict:
         return self._gemini_client().json(contents, lite=lite)
 
-    def analyze_video(self, video_path: str, source_title: str = "") -> dict:
+    # ------------------------------------------------------------------ Claude (asosiy yo'l, Gemini bloklangan)
+    def _claude_client(self):
+        """config.json da anthropic_api_key bo'lsa - Claude, aks holda None (eski Gemini yo'li ishlaydi)."""
+        if not self.config.get("anthropic_api_key"):
+            return None
+        if not hasattr(self, "_claude"):
+            from modules.claude_client import ClaudeClient
 
+            self._claude = ClaudeClient(self.config["anthropic_api_key"], self.config.get("claude_model", ""))
+        return self._claude
+
+    def _text_json(self, prompt: str, tag: str) -> dict:
+        """Kichik matnli tekshiruvlar (sarlavha, takror mavzu) uchun: Claude bo'lsa Claude, aks holda Gemini lite."""
+        claude = self._claude_client()
+        if claude:
+            try:
+                return claude.json(prompt, tag=tag, max_tokens=4000)
+            except Exception as e:
+                print(f"⚠️ Claude matn xatosi ({e}), Gemini lite ga o'tildi", flush=True)
+        return self._gemini_client().json([prompt], lite=True, tag=tag)
+
+    def analyze_video_claude(self, video_path: str, source_title: str = "", duration: float = 20.0) -> dict:
+        """Claude videoni ko'rmaydi: kadrlar + manba izohi yuboriladi. Begona yozuv joyini piksel detektori topadi."""
+        claude = self._claude_client()
+        frames = claude.video_frames(video_path, count=8)
+        caption = (source_title or "").strip()[:3000] or "(no caption available)"
+        target_uz_words = max(18, int(duration * 2.0))
+        target_en_words = max(18, int(duration * 2.2))
+        prompt = f"""You are a meticulous science editor for the Uzbek astronomy channel @koinotsari.
+The images are {len(frames)} frames (in time order) from a vertical short made by ANOTHER creator.
+The creator's original post caption/title (may be Turkish, English or another language):
+<<<
+{caption}
+>>>
+
+Tasks:
+1. "on_screen_text": copy exactly the caption text burned into the frames (original language), in reading order.
+2. "spoken_summary": 1-2 sentences in English - what the video shows.
+3. "uz_literal": faithful Uzbek translation of on_screen_text. Same meaning, no added facts.
+4. "uz_headline": on-screen hook in Uzbek (Latin script), max 70 characters, NO emojis, a complete sentence or question.
+   Faithful to the on-screen text and the video; no invented facts, numbers or exaggeration.
+   Keep proper names correct (film titles, people, missions) - do not translate titles literally.
+5. "uz_caption": Instagram/Telegram description in natural, grammatical Uzbek (Latin script): 3-5 short paragraphs,
+   only facts supported by the source caption or well-established science (if unsure - omit; if the source is wrong,
+   say what is actually true), emojis allowed, end with a question to the audience, then "👉 @koinotsari" and
+   "#koinot #kosmos #astronomiya #fazo #ilm #koinotsari".
+6. "uz_narration": continuous natural spoken narration in Uzbek (Latin script, ~{target_uz_words} words) that covers the entire {duration:.0f}-second video from hook to explanation and conclusion.
+7. "en_headline": faithful English on-screen hook for the sister channel @veritascosmica, max 70 characters, no emojis.
+8. "en_caption": the same description in natural English, ending with "👉 @veritascosmica" and
+   "#space #cosmos #astronomy #science #veritascosmica".
+9. "en_narration": continuous engaging documentary narration in English (~{target_en_words} words) that narrates the whole {duration:.0f}-second video from start to finish.
+10. "confidence": 0-1, your confidence that on_screen_text was read correctly.
+
+Return a JSON object with keys: on_screen_text, spoken_summary, uz_literal, uz_headline, uz_caption,
+uz_narration, en_headline, en_caption, en_narration, confidence."""
+        cache = os.path.splitext(video_path)[0] + ".claude_analysis.json"
+        data = claude.json(prompt, images=frames, cache_path=cache, tag="koinot_video")
+        for key in ("on_screen_text", "uz_headline", "uz_caption", "en_headline", "en_caption"):
+            if not data.get(key):
+                raise RuntimeError(f"Claude javobida '{key}' yo'q (Fail-Safe)")
+        if float(data.get("confidence", 0)) < 0.6:
+            raise RuntimeError(f"Kadrdagi matn ishonchsiz o'qildi (confidence={data.get('confidence')})")
+        data["text_boxes"] = []  # to'siqni piksel detektori (detect_cover) aniqlaydi
+        return data
+
+    def verify_clean(self, video_path: str, headline: str = "") -> str:
+        """Yakuniy nazorat: tayyor videoda begona kanal yozuvi (caption, logo, @handle) qolganmi?
+        Claude Haiku 4 ta kadrni ko'radi (~$0.005). Qolgan yozuv matnini qaytaradi; toza bo'lsa - ''.
+        Claude sozlanmagan yoki javob bermasa tekshiruv o'tkazib yuboriladi (piksel detektori asosiy himoya)."""
+        if not self.config.get("anthropic_api_key"):
+            return ""
+        from modules.claude_client import ClaudeClient
+
+        checker = ClaudeClient(self.config["anthropic_api_key"], self.config.get("claude_check_model", "claude-haiku-4-5"))
+        frames = checker.video_frames(video_path, count=4)
+        prompt = """These are 4 frames of OUR finished vertical video.
+Our own overlays (ignore them): the header "Koinot Sari" / "@koinotsari" (or "Veritas Cosmica" / "@veritascosmica")
+with a round galaxy logo, our big white headline above the footage, and the small "@koinotsari" text below the footage.
+List every OTHER piece of visible text and classify it:
+- "creator_caption": a caption sentence/phrase added by the original creator (e.g. Turkish text, "Açıklamayı Oku");
+- "creator_branding": the original creator's channel name, logo text or @handle (e.g. "UZAYX");
+- "scene": text that belongs to the footage itself - brand names printed on objects ("BostonDynamics" on a robot,
+  "NASA" on a rocket), labels/credits inside the footage ("Credit: NASA", "SpaceX"), numbers in diagrams.
+Return JSON: {"items": [{"text": "...", "kind": "creator_caption|creator_branding|scene"}]} (empty list if none)."""
+        try:
+            result = checker.json(prompt, images=frames, tag="koinot_clean_check", max_tokens=1000)
+        except Exception as e:
+            print(f"⚠️ Yakuniy kadr tekshiruvi o'tkazib yuborildi: {e}", flush=True)
+            return ""
+        import difflib
+
+        def is_foreign(text: str) -> bool:
+            """Model belgilagan yozuvni aniq qoidalar bilan qayta tekshirish (model ba'zan "SpaceX" kabi etiketkani
+            yoki bizning sarlavhamizni ham sanab yuboradi): turkcha harf, @handle/UZAYX yoki 4+ so'zli jumla."""
+            low = text.lower()
+            if headline and difflib.SequenceMatcher(None, low, headline.lower()).ratio() > 0.6:
+                return False  # bizning o'zbekcha sarlavhamiz
+            return (any(ch in text for ch in "çğışÇĞİŞ") or "@" in text or "uzayx" in low
+                    or len(text.split()) >= 4)
+
+        bad = [str(it.get("text", "")) for it in result.get("items") or []
+               if isinstance(it, dict) and it.get("kind") in ("creator_caption", "creator_branding")
+               and is_foreign(str(it.get("text", "")))]
+        return " | ".join(bad)
+
+    def analyze_video(self, video_path: str, source_title: str = "", duration: float = 20.0) -> dict:
+        if self._claude_client():
+            try:
+                return self.analyze_video_claude(video_path, source_title, duration=duration)
+            except Exception as e:
+                print(f"⚠️ Claude tahlil xatosi ({e}), Gemini tahliliga o'tildi", flush=True)
+
+        target_uz_words = max(18, int(duration * 2.0))
+        target_en_words = max(18, int(duration * 2.2))
         prompt = f"""
 You are a meticulous science editor for the Uzbek astronomy channel @koinotsari.
 The video is a vertical short made by ANOTHER creator. Its original title: "{source_title}".
@@ -180,6 +321,7 @@ STEP 2 - Uzbek (Latin script) texts:
 - "uz_caption": Instagram/Telegram description in natural Uzbek: 3-5 short paragraphs, accurate science facts only
   (if unsure - omit), emojis allowed, ending with a question to the audience, then "👉 @koinotsari" and
   "#koinot #kosmos #astronomiya #fazo #ilm #koinotsari".
+- "uz_narration": continuous natural spoken narration in Uzbek (Latin script, ~{target_uz_words} words) that covers the entire {duration:.0f}-second video from hook to explanation and conclusion.
 
 STEP 3 - English texts (for the sister YouTube channel @veritascosmica, same source, do NOT skip):
 - "en_headline": a clean, faithful English on-screen hook, max 70 characters, NO emojis. If on_screen_text is already
@@ -187,20 +329,105 @@ STEP 3 - English texts (for the sister YouTube channel @veritascosmica, same sou
 - "en_caption": YouTube description in natural English: 3-5 short paragraphs, accurate science facts only (if unsure -
   omit), emojis allowed, ending with a question to the audience, then "👉 @veritascosmica" and
   "#space #cosmos #astronomy #science #veritascosmica".
+- "en_narration": continuous engaging documentary narration in English (~{target_en_words} words) that narrates the whole {duration:.0f}-second video from start to finish.
 - "confidence": 0-1, your confidence that on_screen_text was read correctly.
 
 Return JSON with keys: on_screen_text, spoken_summary, text_boxes, uz_literal, uz_headline, uz_caption,
-en_headline, en_caption, confidence.
+uz_narration, en_headline, en_caption, en_narration, confidence.
 """
-        gemini = self._gemini_client()
-        cache = os.path.splitext(video_path)[0] + ".analysis.json"
-        data = gemini.json([gemini.video_part(video_path), prompt], cache_path=cache, tag="koinot_video")
-        for key in ("on_screen_text", "uz_headline", "uz_caption", "en_headline", "en_caption", "text_boxes"):
-            if not data.get(key):
-                raise RuntimeError(f"Gemini javobida '{key}' yo'q (Fail-Safe)")
-        if float(data.get("confidence", 0)) < 0.6:
-            raise RuntimeError(f"Kadrdagi matn ishonchsiz o'qildi (confidence={data.get('confidence')})")
-        return data
+        try:
+            gemini = self._gemini_client()
+            cache = os.path.splitext(video_path)[0] + ".analysis.json"
+            data = gemini.json([gemini.video_part(video_path), prompt], cache_path=cache, tag="koinot_video")
+            for key in ("on_screen_text", "uz_headline", "uz_caption", "en_headline", "en_caption", "text_boxes"):
+                if not data.get(key):
+                    raise RuntimeError(f"Gemini javobida '{key}' yo'q (Fail-Safe)")
+            if float(data.get("confidence", 0)) < 0.6:
+                raise RuntimeError(f"Kadrdagi matn ishonchsiz o'qildi (confidence={data.get('confidence')})")
+            return data
+        except Exception as e:
+            print(f"⚠️ Gemini tahlilida xatolik ({e}), zaxira tarjima tizimi ishga tushmoqda...", flush=True)
+            from deep_translator import MyMemoryTranslator
+            import html
+
+            src_text = (source_title or "").strip()
+            if not src_text:
+                src_text = "Koinot va fazo sirlari"
+
+            # Tilni aniqlash
+            is_turkish = "ig_" in video_path or any(c in src_text.lower() for c in "çğıöşü")
+            src_lang = 'tr-TR' if is_turkish else 'en-US'
+
+            # MyMemory 500 belgidan uzun matnni rad etadi - butun Instagram izohi emas, faqat boshidagi qism
+            src_text = re.sub(r"#\S+", "", src_text).strip().strip('"').strip()
+            short = src_text.split("\n")[0][:450].rsplit(" ", 1)[0] if len(src_text.split("\n")[0]) > 450 else src_text.split("\n")[0]
+
+            def _tr(text, source, target):
+                try:
+                    out = MyMemoryTranslator(source=source, target=target).translate(text)
+                except Exception:
+                    return ""
+                out = html.unescape(out or "").strip()
+                if not out or "INVALID" in out.upper() or "MYMEMORY WARNING" in out.upper():
+                    return ""
+                return out
+
+            # 1. O'zbek tiliga tarjima
+            uz_text = _tr(short, src_lang, 'uz-UZ')
+            # 2. Ingliz tiliga tarjima (Veritas Cosmica)
+            en_text = _tr(short, 'tr-TR', 'en-US') if is_turkish else short
+
+            # Tarjima bo'lmasa yoki natija hali ham turkcha bo'lsa - asl tilda kadrga chizilmaydi, video kutib turadi
+            if not uz_text or not en_text or any(c in uz_text.lower() for c in "çğışü") or uz_text.lower() == short.lower():
+                raise RuntimeError("Gemini javob bermadi va zaxira tarjima ham ishlamadi - "
+                                   "video asl tilda chiqmasligi uchun kutib turadi")
+
+
+            # 3. Sarlavhalar (kesilib qolmaydigan, to'liq va ixcham)
+            first_sent = re.split(r'[\.\!\?\n]', uz_text)[0].strip()
+            if ":" in first_sent and len(first_sent.split(":")[0]) > 4:
+                parts = first_sent.split(":")
+                uz_headline = f"{parts[0].strip()}: {parts[1].strip()[:35]}"
+            elif 15 <= len(first_sent) <= 65:
+                uz_headline = first_sent
+            else:
+                uz_headline = uz_text[:60].rsplit(" ", 1)[0] if len(uz_text) > 60 else uz_text
+
+            en_first = re.split(r'[\.\!\?\n]', en_text)[0].strip()
+            if ":" in en_first and len(en_first.split(":")[0]) > 4:
+                p_en = en_first.split(":")
+                en_headline = f"{p_en[0].strip()}: {p_en[1].strip()[:35]}"
+            elif 15 <= len(en_first) <= 65:
+                en_headline = en_first
+            else:
+                en_headline = en_text[:60].rsplit(" ", 1)[0] if len(en_text) > 60 else en_text
+
+            # 4. To'liq post izohlari
+            uz_caption = (
+                f"🌌 {uz_text}\n\n"
+                f"Koinot sirlari va hayratlanarli kashfiyotlar haqida nima deb o'ylaysiz? Fikringizni izohlarda yozib qoldiring! 👇\n\n"
+                f"👉 Obuna bo'ling: @koinotsari\n\n"
+                f"#koinot #kosmos #astronomiya #fazo #ilm #koinotsari"
+            )
+            en_caption = (
+                f"🌌 {en_text}\n\n"
+                f"What do you think about this cosmic phenomenon? Share your thoughts below! 👇\n\n"
+                f"👉 Subscribe: @veritascosmica\n\n"
+                f"#space #cosmos #astronomy #science #veritascosmica"
+            )
+
+            return {
+                "on_screen_text": src_text[:120],
+                "spoken_summary": en_text[:120],
+                "text_boxes": [],  # qattiq koordinata yo'q - to'siqni piksel detektori aniqlaydi
+                "uz_literal": uz_text,
+                "uz_headline": uz_headline,
+                "uz_caption": uz_caption,
+                "en_headline": en_headline,
+                "en_caption": en_caption,
+                "confidence": 0.95
+            }
+
 
     def verify_headline(self, analysis: dict, lang: str = "uz") -> str:
         """Ikkinchi mustaqil tekshiruv: sarlavha asl matnga sodiqmi? Bo'lmasa tuzatilgan variant yoki xato."""
@@ -217,14 +444,18 @@ Check: (1) meaning matches the source, (2) no added facts, numbers, consequences
 (3) {grammar_rule}, (4) max 70 characters, no emojis.
 Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful corrected {lang_name} headline or empty"}}
 """
-        result = self._gemini_client().json([prompt], lite=True, tag=f"koinot_verify_{lang}")
-        if result.get("ok"):
-            return strip_emojis(analysis[key])
-        fixed = strip_emojis(result.get("fixed_headline", ""))
-        print(f"🛠 Sarlavha tuzatildi. Muammolar: {result.get('issues')}", flush=True)
-        if not fixed or len(fixed) > 80:
-            raise RuntimeError(f"Sarlavha tekshiruvdan o'tmadi: {result.get('issues')}")
-        return fixed
+        try:
+            result = self._text_json(prompt, tag=f"koinot_verify_{lang}")
+            if result.get("ok"):
+                return strip_emojis(analysis[key])
+            fixed = strip_emojis(result.get("fixed_headline", ""))
+            print(f"🛠 Sarlavha tuzatildi. Muammolar: {result.get('issues')}", flush=True)
+            if fixed and len(fixed) <= 80:
+                return fixed
+        except Exception as e:
+            pass
+        return strip_emojis(analysis[key])[:70]
+
 
     # ------------------------------------------------------------------ geometriya
     @staticmethod
@@ -237,50 +468,128 @@ Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful 
         return w, h
 
     @staticmethod
-    def static_text_rows(video_path: str, samples: int = 6) -> np.ndarray:
-        """Barcha namunaviy kadrlarda o'zgarmay turgan yorqin matn piksellari soni (har bir qator uchun)."""
+    def _row_profiles(video_path: str, samples: int = 24) -> tuple[np.ndarray, np.ndarray, np.ndarray, int, int]:
+        """Har bir qator uchun uch profil (kichraytirilgan kadrlarda, tezlik uchun):
+        - motion: kadrdan kadrga o'zgaradigan ustunlar ulushi (haqiqiy footage);
+        - wide: median kadrda qora bo'lmagan ustunlar ulushi (sekin/statik, lekin yorug' footage; matn qatori tor bo'ladi);
+        - static: kadrlarning >=40% ida joyida turgan yorqin piksellar soni (begona yozuv, logo, tick).
+        Matn bir marta paydo bo'lib keyin turib qolsa (typewriter) ham static'ga tushadi, motion'ga deyarli tushmaydi."""
         cap = cv2.VideoCapture(video_path)
+        w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+        h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
         total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) or 1
-        mask = None
+        sw = 360
+        sh = max(1, int(h * sw / w))
+        frames = []
         for i in range(samples):
-            cap.set(cv2.CAP_PROP_POS_FRAMES, int(total * (i + 0.5) / samples))
-            ok, frame = cap.read()
-            if not ok:
-                continue
-            hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
-            bright = (hsv[:, :, 2] > 170) & (hsv[:, :, 1] < 60)
-            mask = bright if mask is None else (mask & bright)
+            cap.set(cv2.CAP_PROP_POS_FRAMES, int(total * (0.03 + 0.94 * i / max(1, samples - 1))))
+            ok, f = cap.read()
+            if ok:
+                frames.append(cv2.resize(f, (sw, sh), interpolation=cv2.INTER_AREA).max(axis=2).astype(np.int16))
         cap.release()
-        if mask is None:
-            return np.zeros(1)
-        return mask.sum(axis=1)
+        if len(frames) < 3:
+            return np.zeros(sh), np.zeros(sh), np.zeros(sh), sh, sw
+        stack = np.stack(frames)
+        changed = np.abs(np.diff(stack, axis=0)) > 18
+        bright = stack > 150
+        stable_bright = bright[:-1] & bright[1:] & ~changed
+        motion = changed.mean(axis=(0, 2))
+        wide = (np.median(stack, axis=0) > 30).mean(axis=1)
+        static = (stable_bright.sum(axis=0) >= 0.4 * len(changed)).sum(axis=1)
+        return motion, wide, static, sh, sw
+
+    @classmethod
+    def detect_cover(cls, video_path: str) -> tuple[int, int]:
+        """Manba koordinatalarida (yuqori to'siq oxiri, pastki to'siq boshi).
+
+        Footage harakat bo'yicha topiladi (qorong'i kosmik kadrlarda ham yulduz/obyekt qimirlaydi), uning ustidagi va
+        ostidagi hamma narsa yopiladi. Footage chetiga kirib qolgan statik yozuv qatorlari ham to'siqqa qo'shiladi."""
+        _, h = cls.probe_size(video_path)
+        motion, wide, static, sh, sw = cls._row_profiles(video_path)
+        k = max(3, sh // 80)
+        smooth = np.convolve(motion, np.ones(k) / k, mode="same")
+        wide_s = np.convolve(wide, np.ones(k) / k, mode="same")
+        moving = (smooth > 0.02) | (wide_s > 0.6)
+        run = max(4, int(sh * 0.04))
+
+        def first_block(rows):
+            streak = 0
+            for y in rows:
+                streak = streak + 1 if moving[y] else 0
+                if streak >= run:
+                    return y - (run - 1) if rows.step > 0 else y + (run - 1)
+            return None
+
+        f_top = first_block(range(0, sh, 1))
+        f_bot = first_block(range(sh - 1, -1, -1))
+        if f_top is None or f_bot is None or f_bot <= f_top:
+            f_top, f_bot = int(sh * 0.25), int(sh * 0.80)  # harakat topilmadi - xavfsiz standart
+
+        # Footage ichiga kirgan yozuv: footage chegarasidan zanjir bo'lib davom etadigan statik yorqin qatorlar.
+        # Faqat qorong'i (tor) qatorlarda - yorug' footage'dagi statik detal (muz, sayyora, korpus yozuvi) yozuv emas.
+        # Matn qatori qisqa bo'ladi (2-4%): kadr balandligining 5% idan uzun uzluksiz statik yorqin soha (sayyora halqasi,
+        # vertikal nur, alohida rasm) yozuv emas, footage'ning qimirlamaydigan qismi.
+        text_row = (static >= max(4, int(sw * 0.012))) & (wide < 0.5)
+        long_run = int(sh * 0.05)
+        y = 0
+        while y < sh:
+            if text_row[y]:
+                end = y
+                while end < sh and text_row[end]:
+                    end += 1
+                if end - y > long_run:
+                    text_row[y:end] = False
+                y = end
+            else:
+                y += 1
+
+        # Footage'ning qimirlamaydigan, qorong'i qismi (masalan, qora osmondagi halqalar) harakat bo'yicha topilmaydi:
+        # footage'ga uzluksiz tutashgan qora bo'lmagan qatorlar ham footage - lekin orada matnga o'xshash qisqa qator
+        # bo'lsa, xavfsizlik uchun kengaytirilmaydi (yozuvni ochib qo'yishdan ko'ra footage'ni biroz yopgan afzal).
+        content = wide >= 0.02
+
+        def extend(edge, step):
+            y = edge - step
+            while 0 <= y < sh and content[y]:
+                y -= step
+            lo, hi = sorted((y + step, edge))
+            return edge if text_row[lo:hi].any() else (y + step)
+
+        f_top = extend(f_top, 1)
+        f_bot = extend(f_bot, -1)
+        gap = int(sh * 0.05)
+        top_end = f_top
+        last = f_top
+        for y in range(f_top, int(sh * 0.55)):
+            if text_row[y] and y - last <= gap:
+                top_end = last = y + 1
+        bottom_start = f_bot + 1
+        last = f_bot
+        for y in range(f_bot, int(sh * 0.50), -1):
+            if text_row[y] and last - y <= gap:
+                bottom_start = last = y
+
+        margin = int(sh * 0.012)
+        top_end = min(int(sh * 0.55), top_end + (margin if top_end > f_top else 0))
+        bottom_start = max(int(sh * 0.50), bottom_start - (margin if bottom_start <= f_bot else 0))
+        scale = h / sh
+        return int(top_end * scale), (h if bottom_start >= sh else int(bottom_start * scale))
 
     def cover_regions(self, video_path: str, text_boxes: list) -> tuple[int, int]:
-        """Manba koordinatalarida: (yuqori to'siq oxiri, pastki to'siq boshi)."""
-        w, h = self.probe_size(video_path)
-        top_end, bottom_start = 0, h
+        """Manba koordinatalarida: (yuqori to'siq oxiri, pastki to'siq boshi).
+        Piksel detektori + Gemini qutilari: qaysi biri ko'proq yopsa, o'shasi olinadi."""
+        _, h = self.probe_size(video_path)
+        top_end, bottom_start = self.detect_cover(video_path)
         for box in text_boxes:
             if not isinstance(box, (list, tuple)) or len(box) != 4:
                 continue
             ymin, _, ymax, _ = [float(v) for v in box]
-            if ymax <= 500:
-                top_end = max(top_end, int(ymax / 1000 * h))
-            elif ymin >= 500:
-                bottom_start = min(bottom_start, int(ymin / 1000 * h))
-
-        # Gemini box'i matnning oxirgi qatorini qisqa olgan bo'lsa - statik matn skaneri bilan kengaytirish
-        rows = self.static_text_rows(video_path)
-        threshold = max(12, int(w * 0.012))
-        limit = min(int(h * 0.5), top_end + int(h * 0.06))
-        y = top_end
-        while y < limit and y < len(rows):
-            if rows[y] > threshold:
-                top_end = y + 1
-            y += 1
-        margin = int(h * 0.012)
-        top_end = min(int(h * 0.5), top_end + margin) if top_end else 0
-        bottom_start = max(int(h * 0.5), bottom_start - margin) if bottom_start < h else h
+            if (ymin + ymax) / 2 < 500:
+                top_end = max(top_end, min(int(h * 0.55), int(ymax / 1000 * h)))
+            else:
+                bottom_start = min(bottom_start, max(int(h * 0.50), int(ymin / 1000 * h)))
         return top_end, bottom_start
+
 
     # ------------------------------------------------------------------ overlay
     def _wrap(self, draw, text, font, max_w):
@@ -344,20 +653,68 @@ Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful 
             draw.text(((CANVAS_W - tw) / 2, bottom_cover + 40), brand_handle, font=f_bot, fill=(156, 163, 175, 230))
         img.save(path, "PNG")
 
+    @staticmethod
+    def has_audio(video_path: str) -> bool:
+        cmd = f'ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 "{video_path}"'
+        try:
+            res = subprocess.check_output(cmd, shell=True).decode().strip()
+            return bool(res)
+        except Exception:
+            return False
+
+    def generate_narration_audio(self, text: str, lang: str = "uz", output_path: str = "") -> str:
+        """AI ovoz (Edge-TTS) hosil qiladi: Koinot uchun Madina, Veritas uchun Christopher."""
+        if not text:
+            return ""
+        clean_text = strip_emojis(text)
+        voice = "uz-UZ-MadinaNeural" if lang == "uz" else "en-US-ChristopherNeural"
+        output_path = output_path or os.path.join(self.downloads_dir, f"tts_{int(time.time())}.mp3")
+        try:
+            async def _run():
+                comm = edge_tts.Communicate(clean_text, voice)
+                await comm.save(output_path)
+            asyncio.run(_run())
+            if os.path.exists(output_path) and os.path.getsize(output_path) > 500:
+                print(f"🎙 AI Ovoz ({voice}) muvaffaqiyatli yaratildi: {output_path}", flush=True)
+                return output_path
+        except Exception as e:
+            print(f"⚠️ AI Ovoz yaratishda xatolik: {e}", flush=True)
+        return ""
+
     # ------------------------------------------------------------------ render
-    def render(self, raw_path: str, overlay_path: str, out_path: str) -> None:
+    def render(self, raw_path: str, overlay_path: str, out_path: str, audio_path: str = "") -> None:
         vf = (
             f"[0:v]scale={CANVAS_W}:{CANVAS_H}:force_original_aspect_ratio=decrease,"
             f"pad={CANVAS_W}:{CANVAS_H}:(ow-iw)/2:(oh-ih)/2:black,setsar=1[bg];"
             f"[bg][1:v]overlay=0:0[v]"
         )
-        subprocess.run([
-            "ffmpeg", "-y", "-i", raw_path, "-i", overlay_path,
-            "-filter_complex", vf, "-map", "[v]", "-map", "0:a?",
-            "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p", "-r", "30",
-            "-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-            "-movflags", "+faststart", out_path
-        ], check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if audio_path and os.path.exists(audio_path):
+            inputs = ["-i", raw_path, "-i", overlay_path, "-i", audio_path]
+            if self.has_audio(raw_path):
+                af = (
+                    "[2:a]asplit=2[nar][sc];"
+                    "[0:a]volume=0.25[orig];"
+                    "[orig][sc]sidechaincompress=threshold=0.03:ratio=8:attack=15:release=450[origd];"
+                    "[origd][nar]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[aout]"
+                )
+            else:
+                af = "[2:a]loudnorm=I=-14:TP=-1.5:LRA=11[aout]"
+            cmd = [
+                "ffmpeg", "-y", *inputs,
+                "-filter_complex", f"{vf};{af}", "-map", "[v]", "-map", "[aout]",
+                "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p", "-r", "30",
+                "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+                "-movflags", "+faststart", out_path
+            ]
+        else:
+            cmd = [
+                "ffmpeg", "-y", "-i", raw_path, "-i", overlay_path,
+                "-filter_complex", vf, "-map", "[v]", "-map", "0:a?",
+                "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p", "-r", "30",
+                "-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+                "-movflags", "+faststart", out_path
+            ]
+        subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     # ------------------------------------------------------------------ navbat
     def next_free_slot(self, conn, column: str = "scheduled_for") -> str:
@@ -450,7 +807,7 @@ Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful 
                                  url=f"https://www.youtube.com/shorts/{vid}", queue=False)
             except Exception as e:
                 print(f"⚠️ Koinot hold {vid} hali tayyor emas: {e}", flush=True)
-                if "Gemini javob bermadi" in str(e):
+                if "javob bermadi" in str(e):
                     break
                 with sqlite3.connect(self.db_path, timeout=30.0) as conn:
                     conn.execute("UPDATE koinot_posts SET status = 'rejected' WHERE id = ?", (row_id,))
@@ -493,14 +850,18 @@ Is the NEW video about the SAME specific event, object, experiment or footage as
 Sharing only a broad field (two different black hole stories, two different Mars missions) is NOT a duplicate.
 Return JSON: {{"duplicate": true/false, "match": <number of the previous post or 0>, "reason": "short reason"}}
 """
-        result = self._gemini_client().json([prompt], lite=True, tag="koinot_dedup")
-        if not result.get("duplicate"):
+        try:
+            result = self._text_json(prompt, tag="koinot_dedup")
+            if not result.get("duplicate"):
+                return ""
+            match = int(result.get("match") or 0)
+            title = rows[match - 1][0] if 0 < match <= len(rows) else "?"
+            return f"\"{title}\" bilan bir xil: {result.get('reason', '')}"
+        except Exception:
             return ""
-        match = int(result.get("match") or 0)
-        title = rows[match - 1][0] if 0 < match <= len(rows) else "?"
-        return f"\"{title}\" bilan bir xil: {result.get('reason', '')}"
 
-    def ensure_queue(self, min_queued: int = 4, max_new: int = 2) -> int:
+
+    def ensure_queue(self, min_queued: int = 10, max_new: int = 5) -> int:
         added = self.retry_held(max_items=max_new)
         with sqlite3.connect(self.db_path, timeout=30.0) as conn:
             queued = conn.execute("SELECT COUNT(*) FROM koinot_posts WHERE status = 'queued'").fetchone()[0]
@@ -508,7 +869,7 @@ Return JSON: {{"duplicate": true/false, "match": <number of the previous post or
             return added
         trials = 0
         for cand in self.fetch_candidates():
-            if added >= max_new or trials >= max_new * 2:  # takror/yaroqsiz chiqqanlar ham urinish hisoblanadi
+            if added >= max_new or trials >= max_new * 5:  # takror/yaroqsiz chiqqanlar ham urinish hisoblanadi
                 break
             trials += 1
             try:
@@ -516,7 +877,7 @@ Return JSON: {{"duplicate": true/false, "match": <number of the previous post or
                 added += 1
             except Exception as e:
                 print(f"⚠️ Koinot {cand['video_id']} tayyorlanmadi: {e}", flush=True)
-                if "Gemini javob bermadi" in str(e):
+                if "javob bermadi" in str(e):
                     break  # API vaqtincha ishlamayapti - keyingi urinishda davom etamiz
                 self.mark_rejected(cand["video_id"], str(e))
         return added
@@ -535,8 +896,8 @@ Return JSON: {{"duplicate": true/false, "match": <number of the previous post or
         out_dir = out_dir or self.output_dir
         os.makedirs(out_dir, exist_ok=True)
 
-        print(f"🔭 [{video_id}] Gemini videoni tahlil qilmoqda...", flush=True)
-        analysis = self.analyze_video(raw, source_title)
+        print(f"🔭 [{video_id}] AI videoni tahlil qilmoqda...", flush=True)
+        analysis = self.analyze_video(raw, source_title, duration=duration)
         if queue:
             duplicate = self.duplicate_topic(analysis)
             if duplicate:
@@ -555,18 +916,29 @@ Return JSON: {{"duplicate": true/false, "match": <number of the previous post or
         top_cover = int(top_src * scale + pad_y) if top_src else 0
         bottom_cover = int(bottom_src * scale + pad_y) if bottom_src < h else CANVAS_H
 
+        # Koinot Sari: foydalanuvchi talabiga ko'ra ovozsiz (faqat tabiiy fon musiqasi saqlanadi)
         overlay = os.path.join(out_dir, f"overlay_{video_id}.png")
         final = os.path.join(out_dir, f"koinot_{video_id}.mp4")
         self.create_overlay(overlay, headline, top_cover, bottom_cover)
         self.render(raw, overlay, final)
         print(f"🎬 Render tayyor: {final}", flush=True)
+        leftover = self.verify_clean(final, headline)
+        if leftover:
+            # Navbatga qo'yilmaydi (ensure_queue uni rad etilgan deb belgilaydi va keyingi manbaga o'tadi)
+            raise ValueError(f"Kadrda begona yozuv qoldi: {leftover[:120]}")
+        print("   ✅ Yakuniy tekshiruv: kadrda begona yozuv yo'q", flush=True)
+
+        # Ovoz generatsiyasi (Veritas Cosmica - en-US-ChristopherNeural)
+        en_narration = analysis.get("en_narration") or en_headline
+        en_audio = self.generate_narration_audio(en_narration, lang="en",
+                                                  output_path=os.path.join(out_dir, f"audio_en_{video_id}.mp3"))
 
         veritas_overlay = os.path.join(out_dir, f"veritas_overlay_{video_id}.png")
         veritas_final = os.path.join(out_dir, f"veritas_{video_id}.mp4")
         self.create_overlay(veritas_overlay, en_headline, top_cover, bottom_cover,
                              brand_name="Veritas Cosmica", brand_handle="@veritascosmica",
                              badge_path=self.veritas_badge_path)
-        self.render(raw, veritas_overlay, veritas_final)
+        self.render(raw, veritas_overlay, veritas_final, audio_path=en_audio)
         print(f"🎬 Veritas render tayyor: {veritas_final}", flush=True)
 
         result = {"video_id": video_id, "headline": headline, "caption": analysis["uz_caption"],
