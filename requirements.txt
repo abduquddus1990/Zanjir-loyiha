@@ -15,3 +15,7 @@ numpy
 scipy
 deep-translator
 soundfile
+# Koinot Sari: inglizcha diktor ovozini olib tashlash (Demucs). Torch CPU versiyasi alohida o'rnatiladi:
+#   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+#   pip install demucs
+# O'rnatilmasa - pipeline asl audioni ishlatmaydi, o'rniga music/licensed'dan musiqa qo'yadi.

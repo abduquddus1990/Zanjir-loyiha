@@ -681,8 +681,103 @@ Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful 
             print(f"⚠️ AI Ovoz yaratishda xatolik: {e}", flush=True)
         return ""
 
+    # ------------------------------------------------------------------ diktor ovozini olib tashlash
+    _demucs_model = None
+
+    def strip_voice(self, raw_path: str, video_id: str) -> str:
+        """Manba audiodan diktor ovozini (Demucs htdemucs 'vocals') ajratib tashlaydi.
+        Faqat fon (musiqa/effektlar) qolgan WAV yo'lini qaytaradi; Demucs bo'lmasa yoki xato bo'lsa - ""."""
+        out = os.path.join(self.downloads_dir, f"bg_{video_id}.wav")
+        if os.path.exists(out) and os.path.getsize(out) > 10_000:
+            return out
+        tmp_in = os.path.join(self.downloads_dir, f"src_audio_{video_id}.wav")
+        try:
+            import torch
+            import soundfile as sf
+            from demucs.pretrained import get_model
+            from demucs.apply import apply_model
+
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", raw_path, "-vn", "-ac", "2", "-ar", "44100", tmp_in],
+                           check=True, stdin=subprocess.DEVNULL)
+            data, sr = sf.read(tmp_in, dtype="float32")
+            if KoinotPipeline._demucs_model is None:
+                KoinotPipeline._demucs_model = get_model("htdemucs").eval()
+            model = KoinotPipeline._demucs_model
+            x = torch.from_numpy(data.T.copy()).unsqueeze(0)
+            ref = x.mean(1)
+            mu, sd = ref.mean(), ref.std() + 1e-8
+            with torch.no_grad():
+                stems = apply_model(model, (x - mu) / sd, device="cpu", shifts=1, split=True,
+                                    overlap=0.25, progress=False)[0] * sd + mu
+            vi = model.sources.index("vocals")
+            bg = sum(stems[i] for i in range(len(model.sources)) if i != vi)
+            sf.write(out, bg.T.numpy(), sr)
+            print(f"🔇 Diktor ovozi olib tashlandi (Demucs): {out}", flush=True)
+            return out
+        except Exception as e:
+            print(f"⚠️ Diktor ovozini ajratib bo'lmadi ({type(e).__name__}: {e})", flush=True)
+            return ""
+        finally:
+            if os.path.exists(tmp_in):
+                os.remove(tmp_in)
+
+    def voice_free_audio(self, raw_path: str, video_id: str, caption: str) -> tuple[str, bool, str]:
+        """Koinot Sari uchun diktorsiz audio: (trek, loop_bg, izoh).
+        Avval Demucs bilan manbadan ovoz ajratiladi; bo'lmasa litsenziyali musiqa (credit izohga qo'shiladi)."""
+        if self.has_audio(raw_path):
+            bg = self.strip_voice(raw_path, video_id)
+            if bg:
+                return bg, False, caption
+        track, credit = self.pick_music(video_id)
+        if not track:
+            raise ValueError("Diktorsiz audio tayyorlanmadi (Demucs ham, litsenziyali musiqa ham yo'q)")
+        print(f"🎵 Zaxira musiqa qo'yildi: {os.path.basename(track)}", flush=True)
+        if credit and credit not in caption:
+            caption = f"{caption}\n\n🎵 {credit}"
+        return track, True, caption
+
+    def pick_music(self, video_id: str) -> tuple[str, str]:
+        """Zaxira: music/licensed ichidan (credits.json bilan) video_id bo'yicha barqaror tanlov."""
+        lic_dir = os.path.join(self.base_dir, "music", "licensed")
+        credits_path = os.path.join(lic_dir, "credits.json")
+        if not os.path.exists(credits_path):
+            return "", ""
+        with open(credits_path, "r", encoding="utf-8") as f:
+            credits = json.load(f)
+        tracks = sorted(t for t in credits if os.path.exists(os.path.join(lic_dir, t)))
+        if not tracks:
+            return "", ""
+        track = tracks[sum(map(ord, video_id)) % len(tracks)]
+        return os.path.join(lic_dir, track), credits[track]["credit"]
+
     # ------------------------------------------------------------------ render
-    def render(self, raw_path: str, overlay_path: str, out_path: str, audio_path: str = "") -> None:
+    def render(self, raw_path: str, overlay_path: str, out_path: str, audio_path: str = "",
+               bg_audio: str = "", loop_bg: bool = False) -> None:
+        """bg_audio berilsa - manbaning asl audiosi o'rniga shu trek qo'yiladi (diktorsiz fon yoki musiqa).
+        loop_bg=True: trek video uzunligigacha takrorlanadi va oxirida so'nadi (musiqa zaxirasi uchun)."""
+        if bg_audio and os.path.exists(bg_audio) and not audio_path:
+            vf = (
+                f"[0:v]scale={CANVAS_W}:{CANVAS_H}:force_original_aspect_ratio=decrease,"
+                f"pad={CANVAS_W}:{CANVAS_H}:(ow-iw)/2:(oh-ih)/2:black,setsar=1[bg];"
+                f"[bg][1:v]overlay=0:0[v]"
+            )
+            loop = ["-stream_loop", "-1"] if loop_bg else []
+            af = "[2:a]loudnorm=I=-14:TP=-1.5:LRA=11[aout]"
+            if loop_bg:
+                cap = cv2.VideoCapture(raw_path)
+                dur = cap.get(cv2.CAP_PROP_FRAME_COUNT) / (cap.get(cv2.CAP_PROP_FPS) or 30)
+                cap.release()
+                af = (f"[2:a]volume=0.6,afade=t=out:st={max(dur - 1.5, 0):.2f}:d=1.5,"
+                      f"loudnorm=I=-16:TP=-1.5:LRA=11[aout]")
+            cmd = [
+                "ffmpeg", "-y", "-i", raw_path, "-i", overlay_path, *loop, "-i", bg_audio,
+                "-filter_complex", f"{vf};{af}", "-map", "[v]", "-map", "[aout]", "-shortest",
+                "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p", "-r", "30",
+                "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+                "-movflags", "+faststart", out_path
+            ]
+            subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
         vf = (
             f"[0:v]scale={CANVAS_W}:{CANVAS_H}:force_original_aspect_ratio=decrease,"
             f"pad={CANVAS_W}:{CANVAS_H}:(ow-iw)/2:(oh-ih)/2:black,setsar=1[bg];"
@@ -916,11 +1011,13 @@ Return JSON: {{"duplicate": true/false, "match": <number of the previous post or
         top_cover = int(top_src * scale + pad_y) if top_src else 0
         bottom_cover = int(bottom_src * scale + pad_y) if bottom_src < h else CANVAS_H
 
-        # Koinot Sari: foydalanuvchi talabiga ko'ra ovozsiz (faqat tabiiy fon musiqasi saqlanadi)
+        # Koinot Sari: inglizcha diktor ovozi olib tashlanadi, faqat fon musiqasi/effektlar qoladi.
+        # Demucs ishlamasa - asl audio umuman ishlatilmaydi, o'rniga litsenziyali musiqa (credit izohga qo'shiladi).
         overlay = os.path.join(out_dir, f"overlay_{video_id}.png")
         final = os.path.join(out_dir, f"koinot_{video_id}.mp4")
         self.create_overlay(overlay, headline, top_cover, bottom_cover)
-        self.render(raw, overlay, final)
+        bg_audio, loop_bg, uz_caption = self.voice_free_audio(raw, video_id, analysis["uz_caption"])
+        self.render(raw, overlay, final, bg_audio=bg_audio, loop_bg=loop_bg)
         print(f"🎬 Render tayyor: {final}", flush=True)
         leftover = self.verify_clean(final, headline)
         if leftover:
@@ -941,12 +1038,12 @@ Return JSON: {{"duplicate": true/false, "match": <number of the previous post or
         self.render(raw, veritas_overlay, veritas_final, audio_path=en_audio)
         print(f"🎬 Veritas render tayyor: {veritas_final}", flush=True)
 
-        result = {"video_id": video_id, "headline": headline, "caption": analysis["uz_caption"],
+        result = {"video_id": video_id, "headline": headline, "caption": uz_caption,
                   "on_screen_text": analysis["on_screen_text"], "video_path": final,
                   "veritas_headline": en_headline, "veritas_caption": analysis["en_caption"],
                   "veritas_video_path": veritas_final}
         if queue:
-            result["scheduled_for"] = self.enqueue(video_id, headline, final, analysis["uz_caption"],
+            result["scheduled_for"] = self.enqueue(video_id, headline, final, uz_caption,
                                                      veritas_path=veritas_final, veritas_title=en_headline,
                                                      veritas_caption=analysis["en_caption"])
             print(f"🗓 Navbatga qo'shildi: {result['scheduled_for']}", flush=True)

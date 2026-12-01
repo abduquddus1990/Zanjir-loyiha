@@ -70,7 +70,8 @@ def rerender_only(pipe: KoinotPipeline, row: dict, raw: str) -> dict:
            "veritas_headline": row.get("veritas_video_title") or "", "veritas_caption": row.get("veritas_caption") or ""}
     overlay = os.path.join(pipe.output_dir, f"overlay_{vid}_v2.png")
     pipe.create_overlay(overlay, row["video_title"], top, bot)
-    pipe.render(raw, overlay, out["video_path"])
+    bg_audio, loop_bg, out["caption"] = pipe.voice_free_audio(raw, vid, row["caption"])
+    pipe.render(raw, overlay, out["video_path"], bg_audio=bg_audio, loop_bg=loop_bg)
     leftover = pipe.verify_clean(out["video_path"], row["video_title"])
     if leftover:
         raise ValueError(f"Kadrda begona yozuv qoldi: {leftover[:120]}")
