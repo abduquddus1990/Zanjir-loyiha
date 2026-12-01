@@ -80,7 +80,10 @@ def rerender_only(pipe: KoinotPipeline, row: dict, raw: str) -> dict:
         v_overlay = os.path.join(pipe.output_dir, f"veritas_overlay_{vid}_v2.png")
         pipe.create_overlay(v_overlay, out["veritas_headline"], top, bot, brand_name="Veritas Cosmica",
                             brand_handle="@veritascosmica", badge_path=pipe.veritas_badge_path)
-        pipe.render(raw, v_overlay, out["veritas_video_path"])
+        # Veritas'ning inglizcha TTS ovozi saqlanadi (process() uni output_dir'ga yozgan)
+        en_audio = os.path.join(pipe.output_dir, f"audio_en_{vid}.mp3")
+        pipe.render(raw, v_overlay, out["veritas_video_path"],
+                    audio_path=en_audio if os.path.exists(en_audio) else "")
     return out
 
 
