@@ -13,7 +13,7 @@ LOCAL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SSH="ssh -i $KEY -o StrictHostKeyChecking=accept-new"
 SCP="scp -q -i $KEY -o StrictHostKeyChecking=accept-new"
 TAG="bak-20261201"
-CHANGED="modules/koinot_pipeline.py deploy/rerender_koinot_queue.py requirements.txt"
+CHANGED="modules/koinot_pipeline.py modules/scheduler.py modules/voice_strip.py deploy/rerender_koinot_queue.py requirements.txt"
 
 echo "==> 1/7 Server resurslari"
 $SSH "$HOST" 'uname -m; free -h | sed -n 2p; df -h ~ | tail -1
@@ -21,7 +21,7 @@ $SSH "$HOST" 'uname -m; free -h | sed -n 2p; df -h ~ | tail -1
   [ "$avail" -gt 2500000 ] || { echo "❌ Bo'"'"'sh joy 2.5 GB dan kam - to'"'"'xtatildi"; exit 1; }'
 
 echo "==> 2/7 Zaxira nusxa (.$TAG)"
-$SSH "$HOST" "cd ~/Zanjir-loyiha && for f in $CHANGED; do [ -f \"\$f.$TAG\" ] || cp -p \"\$f\" \"\$f.$TAG\"; done && echo '    ok'"
+$SSH "$HOST" "cd ~/Zanjir-loyiha && for f in $CHANGED; do [ -f \"\$f\" ] || continue; [ -f \"\$f.$TAG\" ] || cp -p \"\$f\" \"\$f.$TAG\"; done && echo '    ok'"
 
 echo "==> 3/7 Kod yuborilmoqda"
 for f in $CHANGED; do

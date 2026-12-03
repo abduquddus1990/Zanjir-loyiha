@@ -682,44 +682,27 @@ Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful 
         return ""
 
     # ------------------------------------------------------------------ diktor ovozini olib tashlash
-    _demucs_model = None
-
-    def strip_voice(self, raw_path: str, video_id: str) -> str:
+    def strip_voice(self, raw_path: str, video_id: str, timeout: int = 900) -> str:
         """Manba audiodan diktor ovozini (Demucs htdemucs 'vocals') ajratib tashlaydi.
-        Faqat fon (musiqa/effektlar) qolgan WAV yo'lini qaytaradi; Demucs bo'lmasa yoki xato bo'lsa - ""."""
+        Demucs ALOHIDA jarayonda ishlaydi (modules/voice_strip.py): RAM yetmasa yoki qulasa scheduler o'lmaydi.
+        Faqat fon (musiqa/effektlar) qolgan WAV yo'lini qaytaradi; bo'lmasa - ""."""
         out = os.path.join(self.downloads_dir, f"bg_{video_id}.wav")
         if os.path.exists(out) and os.path.getsize(out) > 10_000:
             return out
-        tmp_in = os.path.join(self.downloads_dir, f"src_audio_{video_id}.wav")
         try:
-            import torch
-            import soundfile as sf
-            from demucs.pretrained import get_model
-            from demucs.apply import apply_model
-
-            subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", raw_path, "-vn", "-ac", "2", "-ar", "44100", tmp_in],
-                           check=True, stdin=subprocess.DEVNULL)
-            data, sr = sf.read(tmp_in, dtype="float32")
-            if KoinotPipeline._demucs_model is None:
-                KoinotPipeline._demucs_model = get_model("htdemucs").eval()
-            model = KoinotPipeline._demucs_model
-            x = torch.from_numpy(data.T.copy()).unsqueeze(0)
-            ref = x.mean(1)
-            mu, sd = ref.mean(), ref.std() + 1e-8
-            with torch.no_grad():
-                stems = apply_model(model, (x - mu) / sd, device="cpu", shifts=1, split=True,
-                                    overlap=0.25, progress=False)[0] * sd + mu
-            vi = model.sources.index("vocals")
-            bg = sum(stems[i] for i in range(len(model.sources)) if i != vi)
-            sf.write(out, bg.T.numpy(), sr)
+            r = subprocess.run([sys.executable, "-m", "modules.voice_strip", raw_path, out],
+                               cwd=self.base_dir if os.path.exists(os.path.join(self.base_dir, "modules")) else project_dir,
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            print(f"⚠️ Diktor ovozini ajratish {timeout}s da tugamadi - zaxira musiqa ishlatiladi", flush=True)
+            return ""
+        if r.returncode == 0 and os.path.exists(out) and os.path.getsize(out) > 10_000:
             print(f"🔇 Diktor ovozi olib tashlandi (Demucs): {out}", flush=True)
             return out
-        except Exception as e:
-            print(f"⚠️ Diktor ovozini ajratib bo'lmadi ({type(e).__name__}: {e})", flush=True)
-            return ""
-        finally:
-            if os.path.exists(tmp_in):
-                os.remove(tmp_in)
+        reason = "RAM yetmadi (OOM, jarayon o'ldirildi)" if r.returncode in (-9, 137) else \
+            ((r.stderr or "").strip().splitlines() or [f"kod {r.returncode}"])[-1][:200]
+        print(f"⚠️ Diktor ovozini ajratib bo'lmadi: {reason}", flush=True)
+        return ""
 
     def voice_free_audio(self, raw_path: str, video_id: str, caption: str) -> tuple[str, bool, str]:
         """Koinot Sari uchun diktorsiz audio: (trek, loop_bg, izoh).

@@ -985,13 +985,6 @@ class DailyScheduler:
                     except Exception as e:
                         print(f"⚠️ Telegram Mirror xatoligi: {e}", flush=True)
 
-            # 3.5 Navbatlarni oldindan to'ldirish (har 3 soatda, seans vaqtida emas - Gemini sekin bo'lsa ham post kechikmaydi)
-            if time.time() - self.last_queue_check >= self.queue_check_interval:
-                self.last_queue_check = time.time()
-                if read_controls().get("retrofootball_enabled", True):  # pauzadagi kanal uchun Gemini'ga pul sarflamaymiz
-                    self.ensure_clean_video_queue(min_queue_size=3, refill_count=2)
-                self.ensure_koinot_queue()
-                self.ensure_ufc_queue()
 
             # 4. Koinot Sari seanslari (Har kuni 07:00 va 19:00)
             for k_slot in self.koinot_schedule:
@@ -1061,6 +1054,15 @@ class DailyScheduler:
                     except Exception as e:
                         print(f"⚠️ Repost YouTube xatoligi: {e}", flush=True)
                     self._slot_result(r_slot_key, bool(ok_repost))
+
+            # 10. Navbatlarni to'ldirish - sikl OXIRIDA: uzoq/og'ir render (Gemini, Demucs) vaqti kelgan
+            # postlarni hech qachon to'sib qo'ymasin (avval 3.5-o'rinda edi va ishga tushganda postlardan oldin bajarilardi)
+            if time.time() - self.last_queue_check >= self.queue_check_interval:
+                self.last_queue_check = time.time()
+                if read_controls().get("retrofootball_enabled", True):  # pauzadagi kanal uchun Gemini'ga pul sarflamaymiz
+                    self.ensure_clean_video_queue(min_queue_size=3, refill_count=2)
+                self.ensure_koinot_queue()
+                self.ensure_ufc_queue()
 
             time.sleep(30)
 
