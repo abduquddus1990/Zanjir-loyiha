@@ -45,7 +45,7 @@ def sync_to_vps():
     print("\n🚀 Token VPS ga nusxalanmoqda...", flush=True)
     cmd_scp = [
         "scp", "-i", key_path, "-o", "StrictHostKeyChecking=no",
-        token_pickle, "ubuntu@193.123.67.7:/home/ubuntu/Zanjir-loyiha/koinot_youtube_token.pickle"
+        token_pickle, "ubuntu@139.185.57.0:/home/ubuntu/Zanjir-loyiha/koinot_youtube_token.pickle"
     ]
     try:
         res = subprocess.run(cmd_scp, capture_output=True, text=True, timeout=10)
@@ -63,7 +63,7 @@ def sync_to_vps():
         )
         cmd_ssh = [
             "ssh", "-i", key_path, "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=5",
-            "ubuntu@193.123.67.7",
+            "ubuntu@139.185.57.0",
             f"python3 -c \"{remote_py}\" && sudo systemctl restart zanjir-scheduler.service"
         ]
         try:

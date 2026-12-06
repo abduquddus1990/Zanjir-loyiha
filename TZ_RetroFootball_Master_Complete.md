@@ -37,7 +37,7 @@ Ushbu loyiha bir nechta yo'nalishdagi media kanallarni yuqori sifatli, muallifli
 ### ❌ Taqiqlangan va Bloklangan Manbalar:
 * **Instagram Scraperlar**: `https://www.instagram.com/retro_footbally/` va shunga o'xshash Instagram sahifalaridan video ko'chirish **BUTUNLAY TO'XTATILGAN VA BLOKLANGAN**. 
   * *Sababi*: Ushbu videolarda begona ruscha yozuvlar mavjudligi va avtomatik tarjimalarda mazmunsiz, chala matnlar paydo bo'lishi aniqlangan.
-* **Masofaviy VPS (`193.123.67.7`) Nazorati**:
+* **Masofaviy VPS (`139.185.57.0`) Nazorati**:
   * Serverdagi eski `retrofootball.service` tizim xizmati to'xtatilgan (`inactive`) va avtomatik yonishi o'chirilgan (`disabled`). Serverdan nazoratsiz postlar chiqishi bartaraf etilgan.
 
 ### ✅ Ruxsat Etilgan Rasmiy Manbalar:

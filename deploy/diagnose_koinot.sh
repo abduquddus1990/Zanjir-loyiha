@@ -5,7 +5,7 @@
 #   cd /c/Zanjir-loyiha && bash deploy/diagnose_koinot.sh /c/Users/Surface/Downloads/ssh-key-2026-10-30.key > koinot_diag.txt 2>&1
 set -uo pipefail
 KEY="${1:?SSH kalit fayli berilmadi}"
-HOST="${2:-ubuntu@193.123.67.7}"
+HOST="${2:-ubuntu@139.185.57.0}"
 
 ssh -i "$KEY" -o StrictHostKeyChecking=accept-new "$HOST" 'bash -s' <<'EOF'
 cd ~/Zanjir-loyiha || exit 1

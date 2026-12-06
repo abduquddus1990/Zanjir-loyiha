@@ -32,10 +32,10 @@ print("✅ Yangi token.pickle muvaffaqiyatli saqlandi!")
 
 # Serverga darhol yuklash
 ssh_key = os.path.expandvars(r"$USERPROFILE\Downloads\ssh-key-2026-08-19.key")
-scp_cmd = f'scp -i "{ssh_key}" "{token_file}" ubuntu@193.123.67.7:/home/ubuntu/Zanjir-loyiha/token.pickle'
+scp_cmd = f'scp -i "{ssh_key}" "{token_file}" ubuntu@139.185.57.0:/home/ubuntu/Zanjir-loyiha/token.pickle'
 print("📡 Yangi token serverga yuklanmoqda...")
 subprocess.run(scp_cmd, shell=True)
 
-restart_cmd = f'ssh -i "{ssh_key}" ubuntu@193.123.67.7 "sudo systemctl restart retrofootball"'
+restart_cmd = f'ssh -i "{ssh_key}" ubuntu@139.185.57.0 "sudo systemctl restart retrofootball"'
 subprocess.run(restart_cmd, shell=True)
 print("🎉 YouTube sessiyasi serverda to'liq tiklandi va yangilandi!")

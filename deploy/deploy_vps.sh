@@ -2,7 +2,7 @@
 # Zanjir-loyihani VPS ga joylashtirish (noutbuk o'chiq bo'lganda ham ishlashi uchun).
 #
 # Ishlatilishi (Git Bash yoki WSL):
-#   bash deploy/deploy_vps.sh <ssh-kalit-fayli> [ubuntu@193.123.67.7] [branch]
+#   bash deploy/deploy_vps.sh <ssh-kalit-fayli> [ubuntu@139.185.57.0] [branch]
 #
 # Skript:
 #   1. serverga kerakli paketlarni o'rnatadi (python venv, ffmpeg, shriftlar);
@@ -12,7 +12,7 @@
 set -euo pipefail
 
 KEY="${1:?SSH kalit fayli berilmadi: bash deploy/deploy_vps.sh <kalit>}"
-HOST="${2:-ubuntu@193.123.67.7}"
+HOST="${2:-ubuntu@139.185.57.0}"
 BRANCH="${3:-v2-shorts-pipeline}"
 REMOTE_DIR="/home/ubuntu/Zanjir-loyiha"
 LOCAL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

@@ -14,7 +14,7 @@ base_dir = r"C:\Zanjir-loyiha"
 sys.path.append(base_dir)
 
 SSH_KEY = os.path.expandvars(r"%USERPROFILE%\Downloads\ssh-key-2026-08-19.key")
-VPS_HOST = "ubuntu@193.123.67.7"
+VPS_HOST = "ubuntu@139.185.57.0"
 VPS_DIR = "/home/ubuntu/Zanjir-loyiha"
 
 def main():

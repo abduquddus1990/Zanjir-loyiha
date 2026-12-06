@@ -8,7 +8,7 @@
 set -euo pipefail
 
 KEY="${1:?SSH kalit fayli berilmadi}"
-HOST="${2:-ubuntu@193.123.67.7}"
+HOST="${2:-ubuntu@139.185.57.0}"
 LOCAL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SSH="ssh -i $KEY -o StrictHostKeyChecking=accept-new"
 SCP="scp -q -i $KEY -o StrictHostKeyChecking=accept-new"

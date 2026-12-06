@@ -22,7 +22,7 @@ def sync_to_vps():
     print("\n🚀 Token VPS ga nusxalanmoqda...", flush=True)
     cmd_scp = [
         "scp", "-i", key_path, "-o", "StrictHostKeyChecking=no",
-        token_pickle, "ubuntu@193.123.67.7:/home/ubuntu/Zanjir-loyiha/token.pickle"
+        token_pickle, "ubuntu@139.185.57.0:/home/ubuntu/Zanjir-loyiha/token.pickle"
     ]
     res = subprocess.run(cmd_scp, capture_output=True, text=True)
     if res.returncode == 0:
