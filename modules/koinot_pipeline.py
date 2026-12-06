@@ -689,6 +689,10 @@ Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful 
         out = os.path.join(self.downloads_dir, f"bg_{video_id}.wav")
         if os.path.exists(out) and os.path.getsize(out) > 10_000:
             return out
+        import importlib.util
+        if importlib.util.find_spec("demucs") is None or importlib.util.find_spec("torch") is None:
+            # Serverda (1 GB RAM) torch/demucs o'rnatilmagan - darhol litsenziyali musiqaga o'tamiz
+            return ""
         try:
             r = subprocess.run([sys.executable, "-m", "modules.voice_strip", raw_path, out],
                                cwd=self.base_dir if os.path.exists(os.path.join(self.base_dir, "modules")) else project_dir,

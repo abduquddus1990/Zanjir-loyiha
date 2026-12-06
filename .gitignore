@@ -41,3 +41,10 @@ koinot_login.py
 
 # Mustaqil yt-dlp binary (serverda yuklab olinadi)
 bin/
+
+# deploy natijalari
+koinot_pipeline.server.py
+koinot_server_diff.txt
+koinot_music.txt
+koinot_diag.txt
+fix_ytdlp.txt
