@@ -33,11 +33,28 @@ def base_args() -> list:
     wanted = use_cookies == "1" or (use_cookies == "auto" and os.name != "nt")
     if wanted and os.path.exists(COOKIES) and os.path.getsize(COOKIES) > 200:
         args += ["--cookies", COOKIES]
-    # EJS challenge solver faqat deno bilan ishlaydi (node qo'llab-quvvatlanmaydi)
-    deno = shutil.which("deno")
-    if deno:
-        args += ["--js-runtimes", f"deno:{deno}"]
+    # YouTube JS challenge (EJS): runtime bo'lmasa faqat AUDIO formatlar qaytadi va video yuklanmaydi
+    # ("Requested format is not available"). systemd PATH'i qisqa - deno'ning odatiy o'rni ham tekshiriladi.
+    runtime = js_runtime()
+    if runtime:
+        args += ["--js-runtimes", runtime]
+    else:
+        print("⚠️ yt-dlp: deno/node topilmadi - YouTube videolari yuklanmasligi mumkin", flush=True)
     return args
+
+
+def js_runtime() -> str:
+    """'deno:/yo'l' yoki 'node:/yo'l'; topilmasa ''."""
+    home = os.path.expanduser("~")
+    venv_deno = os.path.join(os.path.dirname(sys.executable), "deno.exe" if os.name == "nt" else "deno")
+    deno = shutil.which("deno") or next((p for p in (venv_deno, os.path.join(home, ".deno", "bin", "deno"),
+                                                     "/usr/local/bin/deno") if os.path.exists(p)), None)
+    if deno:
+        return f"deno:{deno}"
+    node = shutil.which("node")
+    if node:
+        return f"node:{node}"
+    return ""
 
 
 def cmd(*extra) -> list:
