@@ -38,3 +38,6 @@ logs/
 # Katta deploy arxivlari va ochiq parolli skriptlar
 *.tar.gz
 koinot_login.py
+
+# Mustaqil yt-dlp binary (serverda yuklab olinadi)
+bin/

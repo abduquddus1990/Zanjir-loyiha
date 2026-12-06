@@ -12,7 +12,12 @@ COOKIES = os.path.join(BASE_DIR, "cookies.txt")
 
 
 def get_ytdlp_binary() -> list:
-    """yt-dlp binary yo'lini aniqlaydi: PATH -> venv/bin -> python -m yt_dlp."""
+    """yt-dlp binary yo'lini aniqlaydi: bin/yt-dlp (mustaqil) -> PATH -> venv/bin -> python -m yt_dlp."""
+    # Serverda Python 3.10: pip orqali yt-dlp 2026.10.21 dan yangisi o'rnatilmaydi (>=3.11 talab qiladi),
+    # eski versiya esa YouTube'dan videoni ololmaydi. Mustaqil binary o'z Python'i bilan keladi.
+    standalone = os.path.join(BASE_DIR, "bin", "yt-dlp.exe" if os.name == "nt" else "yt-dlp")
+    if os.path.exists(standalone) and os.access(standalone, os.X_OK):
+        return [standalone]
     which = shutil.which("yt-dlp")
     if which:
         return [which]
@@ -47,8 +52,9 @@ def js_runtime() -> str:
     """'deno:/yo'l' yoki 'node:/yo'l'; topilmasa ''."""
     home = os.path.expanduser("~")
     venv_deno = os.path.join(os.path.dirname(sys.executable), "deno.exe" if os.name == "nt" else "deno")
-    deno = shutil.which("deno") or next((p for p in (venv_deno, os.path.join(home, ".deno", "bin", "deno"),
-                                                     "/usr/local/bin/deno") if os.path.exists(p)), None)
+    # venv'dagi deno birinchi: uni pip bilan aniq versiyada o'rnatamiz (tizimdagisi eski bo'lishi mumkin)
+    deno = next((p for p in (venv_deno, shutil.which("deno"), os.path.join(home, ".deno", "bin", "deno"),
+                             "/usr/local/bin/deno") if p and os.path.exists(p)), None)
     if deno:
         return f"deno:{deno}"
     node = shutil.which("node")
