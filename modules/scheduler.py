@@ -573,9 +573,11 @@ class DailyScheduler:
                 print(f"⚠️ Veritas video fayli topilmadi: {video_path}", flush=True)
                 return False
 
-            print(f"🚀 [YouTube @veritascosmica] Shorts yuklanmoqda: {title}...", flush=True)
+            pkg = self._veritas_package(post, title, caption)
+            print(f"🚀 [YouTube @veritascosmica] Shorts yuklanmoqda: {pkg['title']}...", flush=True)
             try:
-                yt_id = self.veritas_youtube_uploader.upload_short(video_path, title, caption, channel_type="veritas")
+                yt_id = self.veritas_youtube_uploader.upload_short(video_path, pkg["title"], pkg["description"],
+                                                                   tags=pkg["tags"], channel_type="veritas")
                 if yt_id:
                     c.execute("""
                         UPDATE koinot_posts
@@ -584,22 +586,75 @@ class DailyScheduler:
                     """, (yt_id, post["id"]))
                     conn.commit()
                     print(f"🎉 @veritascosmica YouTube Shorts muvaffaqiyatli nashr etildi! (https://youtube.com/shorts/{yt_id})", flush=True)
-
-                    pinned_comment = self._generate_veritas_pinned_comment(title, caption)
+                    comment_id = self.veritas_youtube_uploader.add_comment(yt_id, pkg["comment"])
                     notify_msg = (
                         f"🪐 <b>@veritascosmica YouTube'ga yuklandi!</b>\n\n"
-                        f"📌 <b>Nomi:</b> {title}\n"
+                        f"📌 <b>{pkg['title']}</b>\n"
                         f"🔗 https://youtube.com/shorts/{yt_id}\n\n"
-                        f"💬 <b>Pinned Comment (Biriktirilgan izoh) uchun tayyor savol:</b>\n"
-                        f"<code>{pinned_comment}</code>\n\n"
-                        f"<i>(Matn ustiga bosing, nusxalanadi — Shorts ostiga qo'yib, Pin qiling)</i>"
+                        + (f"💬 Izoh qoldirildi: <i>{pkg['comment']}</i>\n"
+                           f"(YouTube API izohni tepaga qadab qo'ya olmaydi: Studio → Comments → ⋮ → Pin)"
+                           if comment_id else
+                           f"💬 Izoh qo'yilmadi, qo'lda qo'y va Pin qil:\n<code>{pkg['comment']}</code>")
                     )
                     self._notify_admin(notify_msg)
                     return True
                 print("⚠️ @veritascosmica YouTube yuklash natija qaytarmadi.", flush=True)
+                self._alert_once("veritas_upload_fail", "⛔ @veritascosmica YouTube'ga yuklanmadi (token yoki kvota). "
+                                 "Scheduler jurnalini tekshir: logs/scheduler.log")
             except Exception as e:
                 print(f"⚠️ @veritascosmica YouTube yuklashda xatolik: {e}", flush=True)
         return False
+
+    def _veritas_package(self, post: dict, title: str, caption: str) -> dict:
+        """Claude bilan YouTube uchun inglizcha chiroyli sarlavha, tavsif, teglar va izoh (data/ da keshlanadi)."""
+        fallback = self._veritas_fallback(title, caption)
+        key = self.config.get("anthropic_api_key")
+        if not key:
+            return fallback
+        prompt = f"""You write YouTube Shorts metadata for Veritas Cosmica (@veritascosmica), an English-language space and astronomy channel.
+On-screen headline of the video: {title}
+Draft description: {caption}
+
+Return ONLY a JSON object: {{"title": "...", "description": "...", "tags": ["..."], "comment": "..."}}
+Rules:
+- title: catchy and curiosity-driven but faithful to the headline, 45-80 characters, Title Case, no hashtags, at most one emoji, no false claims.
+- description: 2 short paragraphs of natural English: what the viewer sees, then why it matters. Then one question for the audience. No hashtags, no links, no emojis spam (max 2). 300-600 characters.
+- tags: 10-15 lowercase English search tags: specific to the topic first, then general (space, astronomy, science).
+- comment: a friendly, thought-provoking question that invites discussion, max 120 characters, ends with 👇.
+- Never invent numbers, names or facts that are not in the headline or draft description."""
+        try:
+            from modules.claude_client import ClaudeClient
+            if not hasattr(self, "_claude"):
+                self._claude = ClaudeClient(key, self.config.get("claude_model", ""))
+            cache = os.path.join(self.base_dir, "data", "veritas_meta", f"{post['id']}.json")
+            os.makedirs(os.path.dirname(cache), exist_ok=True)
+            res = self._claude.json(prompt, cache_path=cache, tag="veritas_meta", max_tokens=1500)
+            out = {
+                "title": str(res.get("title") or title).strip()[:90],
+                "description": str(res.get("description") or caption).strip(),
+                "tags": [str(t).strip().lower() for t in (res.get("tags") or []) if str(t).strip()][:15],
+                "comment": str(res.get("comment") or fallback["comment"]).strip()[:200],
+            }
+            return out
+        except Exception as e:
+            print(f"⚠️ Veritas metadata (Claude) xatosi: {e} - asl matn ishlatiladi", flush=True)
+            return fallback
+
+    @staticmethod
+    def _veritas_fallback(title: str, caption: str) -> dict:
+        """AI'siz: tavsifdan hashtag/ssilka qatorlarini olib tashlaydi (uploader o'zi qo'shadi), savolni izohga,
+        sarlavhadagi kalit so'zlarni teglarga aylantiradi."""
+        import re
+        lines = [l.rstrip() for l in (caption or "").splitlines()]
+        body = [l for l in lines if not l.strip().startswith(("👉", "#", "📺", "Follow")) and not re.fullmatch(r"(\s*#\S+)+\s*", l)]
+        desc = re.sub(r"\n{3,}", "\n\n", "\n".join(body)).strip() or title
+        q = [l.strip() for l in body if l.strip().endswith("?")]
+        comment = (q[-1] + " 👇") if q else "What do you think about this? Share your thoughts below! 👇"
+        stop = {"with", "that", "this", "from", "into", "your", "than", "yet", "can", "could", "would", "seconds",
+                "later", "revealed", "reveals", "survive", "touched", "seas", "liquid", "shows", "show", "what", "when", "where", "why", "how", "just", "after"}
+        words = [w.lower() for w in re.findall(r"[A-Za-z][A-Za-z'-]{2,}", title) if w.lower() not in stop]
+        tags = list(dict.fromkeys([w.replace("'s", "") for w in words] + ["space facts", "universe", "space news"]))[:12]
+        return {"title": title, "description": desc, "tags": tags, "comment": comment[:200]}
 
     def _generate_veritas_pinned_comment(self, title: str, caption: str) -> str:
         """Veritas Cosmica shortslari ostiga qo'yish uchun bahsli va qiziqarli savol yaratadi"""

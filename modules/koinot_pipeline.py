@@ -737,6 +737,33 @@ Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful 
         track = tracks[sum(map(ord, video_id)) % len(tracks)]
         return os.path.join(lic_dir, track), credits[track]["credit"]
 
+    def pick_veritas_music(self, video_id: str) -> str:
+        """@veritascosmica uchun: music/veritas ichidagi CC0 (egasiz) treklardan video_id bo'yicha barqaror tanlov."""
+        vdir = os.path.join(self.base_dir, "music", "veritas")
+        tracks = sorted(f for f in os.listdir(vdir) if f.endswith(".mp3")) if os.path.isdir(vdir) else []
+        if not tracks:
+            raise ValueError("music/veritas da CC0 musiqa yo'q - Veritas videosi asl audio bilan chiqarilmaydi")
+        return os.path.join(vdir, tracks[sum(map(ord, video_id)) % len(tracks)])
+
+    def render_veritas(self, raw_path: str, overlay_path: str, out_path: str, video_id: str) -> str:
+        """Veritas nusxasi: kadr + inglizcha overlay + faqat CC0 musiqa (takrorlanadi, oxirida so'nadi)."""
+        track = self.pick_veritas_music(video_id)
+        self.render(raw_path, overlay_path, out_path, bg_audio=track, loop_bg=True)
+        print(f"🎵 Veritas musiqa: {os.path.basename(track)}", flush=True)
+        return track
+
+    def swap_audio_veritas(self, src_video: str, out_path: str, video_id: str) -> str:
+        """Tayyor Veritas videosining kadrini o'zgartirmay (-c:v copy) audiosini faqat CC0 musiqaga almashtiradi."""
+        track = self.pick_veritas_music(video_id)
+        dur = float(subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                             "format=duration", "-of", "csv=p=0", src_video]).decode().strip() or 0)
+        af = f"volume=0.6,afade=t=out:st={max(dur - 1.5, 0):.2f}:d=1.5,loudnorm=I=-16:TP=-1.5:LRA=11"
+        subprocess.run(["ffmpeg", "-y", "-i", src_video, "-stream_loop", "-1", "-i", track, "-map", "0:v:0", "-map", "1:a:0",
+                        "-c:v", "copy", "-af", af, "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-t", f"{dur:.3f}",
+                        "-movflags", "+faststart", out_path],
+                       check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return track
+
     # ------------------------------------------------------------------ render
     def render(self, raw_path: str, overlay_path: str, out_path: str, audio_path: str = "",
                bg_audio: str = "", loop_bg: bool = False) -> None:
@@ -750,20 +777,22 @@ Return JSON: {{"ok": true/false, "issues": ["..."], "fixed_headline": "faithful 
             )
             loop = ["-stream_loop", "-1"] if loop_bg else []
             af = "[2:a]loudnorm=I=-14:TP=-1.5:LRA=11[aout]"
+            cap = cv2.VideoCapture(raw_path)
+            dur = cap.get(cv2.CAP_PROP_FRAME_COUNT) / (cap.get(cv2.CAP_PROP_FPS) or 30)
+            cap.release()
             if loop_bg:
-                cap = cv2.VideoCapture(raw_path)
-                dur = cap.get(cv2.CAP_PROP_FRAME_COUNT) / (cap.get(cv2.CAP_PROP_FPS) or 30)
-                cap.release()
                 af = (f"[2:a]volume=0.6,afade=t=out:st={max(dur - 1.5, 0):.2f}:d=1.5,"
                       f"loudnorm=I=-16:TP=-1.5:LRA=11[aout]")
             cmd = [
                 "ffmpeg", "-y", "-i", raw_path, "-i", overlay_path, *loop, "-i", bg_audio,
-                "-filter_complex", f"{vf};{af}", "-map", "[v]", "-map", "[aout]", "-shortest",
+                # -stream_loop -1 bilan -shortest ba'zan tugamaydi (ffmpeg osilib qoladi) - aniq davomiylik beramiz
+                "-filter_complex", f"{vf};{af}", "-map", "[v]", "-map", "[aout]", "-t", f"{dur:.3f}",
                 "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p", "-r", "30",
                 "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
                 "-movflags", "+faststart", out_path
             ]
-            subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=1800)
             return
         vf = (
             f"[0:v]scale={CANVAS_W}:{CANVAS_H}:force_original_aspect_ratio=decrease,"
@@ -1012,17 +1041,13 @@ Return JSON: {{"duplicate": true/false, "match": <number of the previous post or
             raise ValueError(f"Kadrda begona yozuv qoldi: {leftover[:120]}")
         print("   ✅ Yakuniy tekshiruv: kadrda begona yozuv yo'q", flush=True)
 
-        # Ovoz generatsiyasi (Veritas Cosmica - en-US-ChristopherNeural)
-        en_narration = analysis.get("en_narration") or en_headline
-        en_audio = self.generate_narration_audio(en_narration, lang="en",
-                                                  output_path=os.path.join(out_dir, f"audio_en_{video_id}.mp3"))
-
+        # Veritas Cosmica: diktor YO'Q, manbaning asl audiosi ham YO'Q (mualliflik xavfi) - faqat music/veritas (CC0)
         veritas_overlay = os.path.join(out_dir, f"veritas_overlay_{video_id}.png")
         veritas_final = os.path.join(out_dir, f"veritas_{video_id}.mp4")
         self.create_overlay(veritas_overlay, en_headline, top_cover, bottom_cover,
                              brand_name="Veritas Cosmica", brand_handle="@veritascosmica",
                              badge_path=self.veritas_badge_path)
-        self.render(raw, veritas_overlay, veritas_final, audio_path=en_audio)
+        self.render_veritas(raw, veritas_overlay, veritas_final, video_id)
         print(f"🎬 Veritas render tayyor: {veritas_final}", flush=True)
 
         result = {"video_id": video_id, "headline": headline, "caption": uz_caption,
