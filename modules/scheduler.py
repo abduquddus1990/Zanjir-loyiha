@@ -83,6 +83,12 @@ class DailyScheduler:
         self.koinot_schedule = self.config.get("koinot_schedule", ["07:00", "19:00"])
         self.koinot_db_path = os.path.join(self.base_dir, "data", "koinot_queue.db")
         self.koinot_uploader = InstagramDirectUploader(config_path=self.config_path, account_key="koinot_instagram")
+        # Rasmiy Graph API tokeni bo'lsa (koinot_instagram.graph_access_token) - login/cookie'siz shu orqali yuklanadi
+        from modules.instagram_graph_uploader import InstagramGraphUploader
+        _graph = InstagramGraphUploader(config_path=self.config_path, account_key="koinot_instagram")
+        if _graph.configured:
+            self.koinot_uploader = _graph
+            print("🔑 @koinotsari Instagram: rasmiy Graph API orqali yuklanadi", flush=True)
         self.koinot_pipeline = KoinotPipeline(base_dir=self.base_dir)
         self.koinot_youtube_uploader = YouTubeUploader(
             config_path=self.config_path, token_file="koinot_youtube_token.pickle", channel_type="koinot"
@@ -483,6 +489,9 @@ class DailyScheduler:
                     self._notify_admin(f"🌌 @koinot_sari Instagram'ga yuklandi\n📌 {title}")
                     return True
                 print("⚠️ @koinot_sari upload_reel natija qaytarmadi.", flush=True)
+                err = getattr(self.koinot_uploader, "last_error", "")
+                if err:
+                    self._alert_once("koinot_graph_error", f"⚠️ @koinotsari Instagram yuklanmadi ({slot_name}):\n{err[:400]}")
             except Exception as e:
                 print(f"⚠️ @koinot_sari yuklashda xatolik: {e}", flush=True)
         return False
