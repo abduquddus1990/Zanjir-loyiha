@@ -18,7 +18,7 @@ from google_auth_oauthlib.flow import _RedirectWSGIApp, _WSGIRequestHandler
 base_dir = r"C:\Zanjir-loyiha"
 client_secrets_file = os.path.join(base_dir, "client_secret.json")
 token_pickle = os.path.join(base_dir, "veritas_youtube_token.pickle")
-key_path = r"C:\Users\Surface\Downloads\ssh-key-2026-08-19.key"
+key_path = r"C:\Users\Surface\.ssh\oracle_vps.key"
 
 SCOPES = [
     "https://www.googleapis.com/auth/youtube.upload",
@@ -36,7 +36,7 @@ def sync_to_vps():
         token_pickle, "ubuntu@139.185.57.0:/home/ubuntu/Zanjir-loyiha/veritas_youtube_token.pickle"
     ]
     try:
-        res = subprocess.run(cmd_scp, capture_output=True, text=True, timeout=10)
+        res = subprocess.run(cmd_scp, capture_output=True, text=True, timeout=60)
     except Exception as e:
         print(f"⚠️ VPS ga ulanish vaqti tugadi (server o'chiq bo'lishi mumkin): {e}", flush=True)
         return
@@ -55,7 +55,7 @@ def sync_to_vps():
             f"python3 -c \"{remote_py}\" && sudo systemctl restart zanjir-scheduler.service"
         ]
         try:
-            sub_res = subprocess.run(cmd_ssh, capture_output=True, text=True, timeout=10)
+            sub_res = subprocess.run(cmd_ssh, capture_output=True, text=True, timeout=60)
             if sub_res.returncode == 0:
                 print("🎉 VPS da veritas_youtube_enabled=True yoqildi va zanjir-scheduler qayta ishga tushirildi!", flush=True)
             else:
